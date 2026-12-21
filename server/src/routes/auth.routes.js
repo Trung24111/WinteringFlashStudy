@@ -12,10 +12,13 @@ const registerSchema = z.object({
   fullName: z.string().trim().min(2, 'Họ tên phải có ít nhất 2 ký tự.').max(120),
   email: z.string().trim().toLowerCase().email('Email không hợp lệ.'),
   password: z.string().min(6, 'Mật khẩu phải có ít nhất 6 ký tự.').max(128),
-  // Bảo mật vai trò: chỉ chấp nhận TEACHER hoặc STUDENT, tuyệt đối không nhận ADMIN
-  role: z.enum(['TEACHER', 'STUDENT'], {
-    errorMap: () => ({ message: 'Vai trò đăng ký chỉ được phép là Giáo viên hoặc Học sinh.' }),
-  }),
+  // Bảo mật vai trò: Đăng ký công khai CHỈ cấp vai trò STUDENT (Giáo viên/Admin do Admin cấp)
+  role: z
+    .literal('STUDENT', {
+      errorMap: () => ({ message: 'Đăng ký công khai chỉ dành cho Học sinh.' }),
+    })
+    .optional()
+    .default('STUDENT'),
 });
 
 const loginSchema = z.object({
@@ -51,7 +54,7 @@ router.post(
         fullName: data.fullName,
         email: data.email,
         passwordHash,
-        role: data.role,
+        role: 'STUDENT',
         status: 'ACTIVE',
         lastLoginAt: new Date(),
       },

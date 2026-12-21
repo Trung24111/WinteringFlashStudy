@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PlusCircle, Copy, Check, BarChart3, Edit2, Trash2, ShieldAlert, Clock } from 'lucide-react';
+import { PlusCircle, Copy, Check, BarChart3, Edit2, Trash2, ShieldAlert, Clock, Lock } from 'lucide-react';
 import { api, getErrorMessage } from '../../api/axios';
 import { examStatusLabel } from '../../utils/format';
 
@@ -106,6 +106,11 @@ export default function TeacherExamsPage() {
                       {exam.antiCheatEnabled && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-700">
                           <ShieldAlert className="w-3 h-3" /> Chống gian lận
+                        </span>
+                      )}
+                      {exam.hasPassword && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-purple-50 text-purple-700">
+                          <Lock className="w-3 h-3" /> Có mật khẩu
                         </span>
                       )}
                     </div>

@@ -19,6 +19,7 @@ import { buildCsvWithBom } from '../utils/csv.js';
 const router = express.Router();
 
 const questionInputSchema = z.object({
+  id: z.string().trim().optional(),
   orderIndex: z.number().int().min(0).optional(),
   content: z.string().trim().min(1, 'Nội dung câu hỏi không được để trống.'),
   optionA: z.string().trim().nullable().optional(),
@@ -384,8 +385,8 @@ router.patch(
 
     if (data.clearPassword) {
       updatePayload.passwordHash = null;
-    } else if (data.password && data.password.length > 0) {
-      updatePayload.passwordHash = await bcrypt.hash(data.password, 10);
+    } else if (typeof data.password === 'string' && data.password.trim().length > 0) {
+      updatePayload.passwordHash = await bcrypt.hash(data.password.trim(), 10);
     }
 
     if (data.pdfStorageKey && data.pdfStorageKey !== existing.pdfStorageKey) {
@@ -396,17 +397,38 @@ router.patch(
       updatePayload.pdfSizeBytes = data.pdfSizeBytes || null;
     }
 
-    await prisma.$transaction(async (tx) => {
-      await tx.exam.update({
-        where: { id: existing.id },
-        data: updatePayload,
-      });
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.exam.update({
+          where: { id: existing.id },
+          data: updatePayload,
+        });
 
       if (data.questions) {
-        await tx.question.deleteMany({ where: { examId: existing.id } });
-        await tx.question.createMany({
-          data: data.questions.map((q, idx) => ({
-            examId: existing.id,
+        const existingQs = await tx.question.findMany({
+          where: { examId: existing.id },
+          select: { id: true },
+        });
+        const existingIds = new Set(existingQs.map((q) => q.id));
+        const incomingIds = new Set(data.questions.filter((q) => q.id && existingIds.has(q.id)).map((q) => q.id));
+
+        // Xóa các câu đã bị giáo viên xóa khỏi đề
+        const toDeleteIds = [...existingIds].filter((qid) => !incomingIds.has(qid));
+        if (toDeleteIds.length > 0) {
+          await tx.question.deleteMany({ where: { id: { in: toDeleteIds } } });
+        }
+
+        // Tránh va chạm unique (examId, orderIndex) khi cập nhật thứ tự
+        if (incomingIds.size > 0) {
+          await tx.question.updateMany({
+            where: { id: { in: [...incomingIds] } },
+            data: { orderIndex: { increment: 10000 } },
+          });
+        }
+
+        for (let idx = 0; idx < data.questions.length; idx++) {
+          const q = data.questions[idx];
+          const qData = {
             orderIndex: idx,
             content: q.content || `Câu ${idx + 1}`,
             optionA: existing.mode === 'PDF' ? null : q.optionA || '',
@@ -416,10 +438,18 @@ router.patch(
             correctOption: q.correctOption,
             explanation: q.explanation || null,
             points: q.points ?? 1,
-          })),
-        });
+          };
+
+          if (q.id && existingIds.has(q.id)) {
+            await tx.question.update({ where: { id: q.id }, data: qData });
+          } else {
+            await tx.question.create({ data: { examId: existing.id, ...qData } });
+          }
+        }
       }
-    });
+    },
+    { timeout: 15000 }
+  );
 
     const refreshed = await prisma.exam.findUnique({
       where: { id: existing.id },

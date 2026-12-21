@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, BookOpen, GraduationCap, Zap } from 'lucide-react';
+import { AlertCircle, GraduationCap, Zap } from 'lucide-react';
 import { getHomePathForRole, useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../api/axios';
 import ThemeToggleButton from '../../components/common/ThemeToggleButton';
@@ -23,7 +23,12 @@ export default function RegisterPage() {
     setError('');
     setSubmitting(true);
     try {
-      const user = await register(form);
+      const user = await register({
+        fullName: form.fullName,
+        email: form.email,
+        password: form.password,
+        role: 'STUDENT',
+      });
       navigate(getHomePathForRole(user.role), { replace: true });
     } catch (err) {
       setError(getErrorMessage(err, 'Đăng ký thất bại.'));
@@ -42,8 +47,10 @@ export default function RegisterPage() {
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-blue-600 text-white shadow-lg mb-3">
             <Zap className="w-6 h-6" />
           </div>
-          <h1 className="text-2xl font-bold text-white">Tạo tài khoản WinteringFlashStudy</h1>
-          <p className="text-sm text-slate-300 mt-1">Chọn vai trò Giáo viên hoặc Học sinh để bắt đầu</p>
+          <h1 className="text-2xl font-bold text-white">Đăng ký Học sinh — WinteringFlashStudy</h1>
+          <p className="text-sm text-slate-300 mt-1">
+            Tạo tài khoản Học sinh để tham gia lớp và làm bài thi 10s/câu
+          </p>
         </div>
 
         <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 sm:p-7">
@@ -60,37 +67,14 @@ export default function RegisterPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">Bạn là</label>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setForm((f) => ({ ...f, role: 'STUDENT' }))}
-                  className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-colors ${
-                    form.role === 'STUDENT'
-                      ? 'border-blue-600 bg-blue-50 text-blue-700'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <GraduationCap className="w-4 h-4" />
-                  <span>Học sinh</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setForm((f) => ({ ...f, role: 'TEACHER' }))}
-                  className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-colors ${
-                    form.role === 'TEACHER'
-                      ? 'border-blue-600 bg-blue-50 text-blue-700'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <BookOpen className="w-4 h-4" />
-                  <span>Giáo viên</span>
-                </button>
-              </div>
-            </div>
+          <div className="mb-4 rounded-xl bg-blue-50 border border-blue-200 px-3.5 py-2.5 text-xs text-blue-800 flex items-center gap-2">
+            <GraduationCap className="w-4 h-4 shrink-0 text-blue-600" />
+            <span>
+              Tài khoản đăng ký mới có vai trò <strong>Học sinh</strong>. Tài khoản Giáo viên do Quản trị viên cấp.
+            </span>
+          </div>
 
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Họ và tên</label>
               <input
@@ -134,7 +118,7 @@ export default function RegisterPage() {
               disabled={submitting || !publicConfig.allowRegistration}
               className="w-full rounded-xl bg-[#2563EB] hover:bg-blue-700 disabled:opacity-60 text-white font-semibold py-2.5 text-sm transition-colors shadow-sm"
             >
-              {submitting ? 'Đang tạo tài khoản...' : 'Đăng ký'}
+              {submitting ? 'Đang tạo tài khoản...' : 'Đăng ký Học sinh'}
             </button>
           </form>
 

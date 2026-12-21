@@ -55,6 +55,8 @@ export default function TeacherExamEditorPage() {
     freezeOnWrong: true,
     maxAttempts: '',
     password: '',
+    hasPassword: false,
+    clearPassword: false,
     shuffleQuestions: false,
     shuffleOptions: false,
     antiCheatEnabled: false,
@@ -96,6 +98,8 @@ export default function TeacherExamEditorPage() {
             freezeOnWrong: e.freezeOnWrong,
             maxAttempts: e.maxAttempts ?? '',
             password: '',
+            hasPassword: Boolean(e.hasPassword),
+            clearPassword: false,
             shuffleQuestions: e.shuffleQuestions,
             shuffleOptions: e.shuffleOptions,
             antiCheatEnabled: e.antiCheatEnabled,
@@ -113,6 +117,7 @@ export default function TeacherExamEditorPage() {
           }
           setQuestions(
             e.questions.map((q) => ({
+              id: q.id,
               content: q.content,
               optionA: q.optionA || '',
               optionB: q.optionB || '',
@@ -260,13 +265,15 @@ export default function TeacherExamEditorPage() {
         perQuestionSeconds: Number(meta.perQuestionSeconds) || 10,
         freezeOnWrong: Boolean(meta.freezeOnWrong),
         maxAttempts: meta.maxAttempts ? Number(meta.maxAttempts) : null,
-        password: meta.password || null,
+        password: meta.clearPassword ? null : meta.password.trim() || null,
+        clearPassword: Boolean(meta.clearPassword),
         shuffleQuestions: mode === 'STANDARD' ? Boolean(meta.shuffleQuestions) : false,
         shuffleOptions: mode === 'STANDARD' ? Boolean(meta.shuffleOptions) : false,
         antiCheatEnabled: Boolean(meta.antiCheatEnabled),
         showResultMode: meta.showResultMode,
         status: meta.status,
         questions: questions.map((q, idx) => ({
+          ...(q.id ? { id: q.id } : {}),
           orderIndex: idx,
           content: q.content || `Câu ${idx + 1}`,
           optionA: mode === 'PDF' ? null : q.optionA,
@@ -439,14 +446,45 @@ export default function TeacherExamEditorPage() {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Mật khẩu phòng thi</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-sm font-medium text-slate-700">Mật khẩu phòng thi</label>
+              {isEdit && meta.hasPassword && !meta.clearPassword && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                  🔒 Đang có mật khẩu
+                </span>
+              )}
+            </div>
             <input
               type="text"
-              placeholder={isEdit ? 'Để trống nếu giữ nguyên' : 'Không đặt mật khẩu'}
+              disabled={meta.clearPassword}
+              placeholder={
+                isEdit
+                  ? meta.hasPassword
+                    ? 'Nhập mật khẩu mới để đổi (để trống = giữ cũ)'
+                    : 'Nhập mật khẩu mới nếu muốn đặt'
+                  : 'Không đặt mật khẩu'
+              }
               value={meta.password}
               onChange={(e) => setMeta((m) => ({ ...m, password: e.target.value }))}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm disabled:opacity-50"
             />
+            {isEdit && meta.hasPassword && (
+              <label className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-red-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={meta.clearPassword}
+                  onChange={(e) =>
+                    setMeta((m) => ({
+                      ...m,
+                      clearPassword: e.target.checked,
+                      password: e.target.checked ? '' : m.password,
+                    }))
+                  }
+                  className="w-3.5 h-3.5 rounded"
+                />
+                <span>Gỡ bỏ mật khẩu phòng thi</span>
+              </label>
+            )}
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Chế độ xem đáp án</label>
