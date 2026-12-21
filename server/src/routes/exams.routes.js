@@ -39,6 +39,7 @@ const createExamSchema = z.object({
   pdfOriginalName: z.string().trim().nullable().optional(),
   pdfSizeBytes: z.number().int().nonnegative().nullable().optional(),
   classId: z.string().trim().nullable().optional(),
+  classIds: z.array(z.string().trim().min(1)).optional(),
   perQuestionSeconds: z.number().int().min(3).max(300).optional(),
   freezeOnWrong: z.boolean().default(true),
   openAt: z.string().datetime().nullable().optional(),
@@ -56,6 +57,39 @@ const createExamSchema = z.object({
 const updateExamSchema = createExamSchema.partial().extend({
   clearPassword: z.boolean().optional(),
 });
+
+function normalizeAssignedClasses(exam) {
+  const map = new Map();
+  if (exam.class) {
+    map.set(exam.class.id, {
+      id: exam.class.id,
+      name: exam.class.name,
+      joinCode: exam.class.joinCode,
+    });
+  }
+  if (Array.isArray(exam.examClasses)) {
+    for (const ec of exam.examClasses) {
+      if (ec.class) {
+        map.set(ec.class.id, {
+          id: ec.class.id,
+          name: ec.class.name,
+          joinCode: ec.class.joinCode,
+        });
+      }
+    }
+  }
+  return [...map.values()];
+}
+
+function resolveIncomingClassIds(data) {
+  if (Array.isArray(data.classIds)) {
+    return [...new Set(data.classIds.filter(Boolean))];
+  }
+  if (data.classId) {
+    return [data.classId];
+  }
+  return [];
+}
 
 async function assertExamOwnerOrAdmin(examId, user) {
   const exam = await prisma.exam.findUnique({ where: { id: examId } });
@@ -188,13 +222,15 @@ router.get(
         where: { teacherId: req.user.id },
         orderBy: { createdAt: 'desc' },
         include: {
-          class: { select: { id: true, name: true } },
+          class: { select: { id: true, name: true, joinCode: true } },
+          examClasses: { include: { class: { select: { id: true, name: true, joinCode: true } } } },
           _count: { select: { questions: true, submissions: true } },
         },
       });
       return res.json({
-        exams: exams.map(({ passwordHash, ...rest }) => ({
+        exams: exams.map(({ passwordHash, examClasses, ...rest }) => ({
           ...rest,
+          assignedClasses: normalizeAssignedClasses({ ...rest, examClasses }),
           hasPassword: Boolean(passwordHash),
         })),
       });
@@ -210,10 +246,17 @@ router.get(
       const exams =
         classIds.length > 0
           ? await prisma.exam.findMany({
-              where: { classId: { in: classIds }, status: 'PUBLISHED' },
+              where: {
+                status: 'PUBLISHED',
+                OR: [
+                  { classId: { in: classIds } },
+                  { examClasses: { some: { classId: { in: classIds } } } },
+                ],
+              },
               orderBy: { createdAt: 'desc' },
               include: {
-                class: { select: { id: true, name: true } },
+                class: { select: { id: true, name: true, joinCode: true } },
+                examClasses: { include: { class: { select: { id: true, name: true, joinCode: true } } } },
                 teacher: { select: { id: true, fullName: true } },
                 _count: { select: { questions: true } },
               },
@@ -221,8 +264,9 @@ router.get(
           : [];
 
       return res.json({
-        exams: exams.map(({ passwordHash, ...rest }) => ({
+        exams: exams.map(({ passwordHash, examClasses, ...rest }) => ({
           ...rest,
+          assignedClasses: normalizeAssignedClasses({ ...rest, examClasses }),
           hasPassword: Boolean(passwordHash),
         })),
       });
@@ -233,13 +277,15 @@ router.get(
       orderBy: { createdAt: 'desc' },
       include: {
         teacher: { select: { id: true, fullName: true, email: true } },
-        class: { select: { id: true, name: true } },
+        class: { select: { id: true, name: true, joinCode: true } },
+        examClasses: { include: { class: { select: { id: true, name: true, joinCode: true } } } },
         _count: { select: { questions: true, submissions: true } },
       },
     });
     return res.json({
-      exams: exams.map(({ passwordHash, ...rest }) => ({
+      exams: exams.map(({ passwordHash, examClasses, ...rest }) => ({
         ...rest,
+        assignedClasses: normalizeAssignedClasses({ ...rest, examClasses }),
         hasPassword: Boolean(passwordHash),
       })),
     });
@@ -265,11 +311,17 @@ router.post(
       }
     }
 
-    if (data.classId) {
-      const cls = await prisma.class.findUnique({ where: { id: data.classId } });
-      if (!cls) throw new AppError(404, 'Lớp học được chọn không tồn tại.');
-      if (req.user.role !== 'ADMIN' && cls.teacherId !== req.user.id) {
-        throw new AppError(403, 'Bạn chỉ có thể gán đề vào lớp do mình quản lý.');
+    const targetClassIds = resolveIncomingClassIds(data);
+    if (targetClassIds.length > 0) {
+      const foundClasses = await prisma.class.findMany({
+        where: { id: { in: targetClassIds } },
+        select: { id: true, teacherId: true },
+      });
+      if (foundClasses.length !== targetClassIds.length) {
+        throw new AppError(404, 'Một hoặc nhiều lớp học được chọn không tồn tại.');
+      }
+      if (req.user.role !== 'ADMIN' && foundClasses.some((c) => c.teacherId !== req.user.id)) {
+        throw new AppError(403, 'Bạn chỉ có thể giao đề cho các lớp do mình quản lý.');
       }
     }
 
@@ -292,7 +344,13 @@ router.post(
         pdfOriginalName: data.mode === 'PDF' ? data.pdfOriginalName || null : null,
         pdfSizeBytes: data.mode === 'PDF' ? data.pdfSizeBytes || null : null,
         teacherId: req.user.id,
-        classId: data.classId || null,
+        classId: targetClassIds[0] || null,
+        examClasses:
+          targetClassIds.length > 0
+            ? {
+                create: targetClassIds.map((cid) => ({ classId: cid })),
+              }
+            : undefined,
         perQuestionSeconds: data.perQuestionSeconds ?? settings.defaultPerQuestionSeconds ?? 10,
         freezeOnWrong: data.freezeOnWrong,
         openAt: data.openAt ? new Date(data.openAt) : null,
@@ -320,14 +378,19 @@ router.post(
       },
       include: {
         questions: { orderBy: { orderIndex: 'asc' } },
-        class: { select: { id: true, name: true } },
+        class: { select: { id: true, name: true, joinCode: true } },
+        examClasses: { include: { class: { select: { id: true, name: true, joinCode: true } } } },
       },
     });
 
-    const { passwordHash: _ph, ...safeExam } = created;
+    const { passwordHash: _ph, examClasses: _ec, ...safeExam } = created;
     res.status(201).json({
       message: 'Tạo đề thi thành công.',
-      exam: { ...safeExam, hasPassword: Boolean(_ph) },
+      exam: {
+        ...safeExam,
+        assignedClasses: normalizeAssignedClasses(created),
+        hasPassword: Boolean(_ph),
+      },
     });
   })
 );
@@ -343,16 +406,18 @@ router.get(
     const exam = await prisma.exam.findUnique({
       where: { id: req.params.id },
       include: {
-        class: { select: { id: true, name: true } },
+        class: { select: { id: true, name: true, joinCode: true } },
+        examClasses: { include: { class: { select: { id: true, name: true, joinCode: true } } } },
         questions: { orderBy: { orderIndex: 'asc' } },
         _count: { select: { submissions: true } },
       },
     });
 
-    const { passwordHash, ...safeExam } = exam;
+    const { passwordHash, examClasses, ...safeExam } = exam;
     res.json({
       exam: {
         ...safeExam,
+        assignedClasses: normalizeAssignedClasses({ ...safeExam, examClasses }),
         hasPassword: Boolean(passwordHash),
       },
     });
@@ -371,7 +436,31 @@ router.patch(
     const updatePayload = {};
     if (data.title !== undefined) updatePayload.title = data.title;
     if (data.description !== undefined) updatePayload.description = data.description;
-    if (data.classId !== undefined) updatePayload.classId = data.classId || null;
+
+    let shouldSyncClasses = false;
+    let targetClassIds = [];
+    if (data.classIds !== undefined) {
+      shouldSyncClasses = true;
+      targetClassIds = [...new Set(data.classIds.filter(Boolean))];
+      updatePayload.classId = targetClassIds[0] || null;
+    } else if (data.classId !== undefined) {
+      shouldSyncClasses = true;
+      targetClassIds = data.classId ? [data.classId] : [];
+      updatePayload.classId = data.classId || null;
+    }
+
+    if (shouldSyncClasses && targetClassIds.length > 0) {
+      const foundClasses = await prisma.class.findMany({
+        where: { id: { in: targetClassIds } },
+        select: { id: true, teacherId: true },
+      });
+      if (foundClasses.length !== targetClassIds.length) {
+        throw new AppError(404, 'Một hoặc nhiều lớp học được chọn không tồn tại.');
+      }
+      if (req.user.role !== 'ADMIN' && foundClasses.some((c) => c.teacherId !== req.user.id)) {
+        throw new AppError(403, 'Bạn chỉ có thể giao đề cho các lớp do mình quản lý.');
+      }
+    }
     if (data.perQuestionSeconds !== undefined) updatePayload.perQuestionSeconds = data.perQuestionSeconds;
     if (data.freezeOnWrong !== undefined) updatePayload.freezeOnWrong = data.freezeOnWrong;
     if (data.openAt !== undefined) updatePayload.openAt = data.openAt ? new Date(data.openAt) : null;
@@ -403,6 +492,15 @@ router.patch(
           where: { id: existing.id },
           data: updatePayload,
         });
+
+        if (shouldSyncClasses) {
+          await tx.examClass.deleteMany({ where: { examId: existing.id } });
+          if (targetClassIds.length > 0) {
+            await tx.examClass.createMany({
+              data: targetClassIds.map((cid) => ({ examId: existing.id, classId: cid })),
+            });
+          }
+        }
 
       if (data.questions) {
         const existingQs = await tx.question.findMany({
@@ -455,14 +553,19 @@ router.patch(
       where: { id: existing.id },
       include: {
         questions: { orderBy: { orderIndex: 'asc' } },
-        class: { select: { id: true, name: true } },
+        class: { select: { id: true, name: true, joinCode: true } },
+        examClasses: { include: { class: { select: { id: true, name: true, joinCode: true } } } },
       },
     });
 
-    const { passwordHash, ...safeExam } = refreshed;
+    const { passwordHash, examClasses, ...safeExam } = refreshed;
     res.json({
       message: 'Cập nhật đề thi thành công.',
-      exam: { ...safeExam, hasPassword: Boolean(passwordHash) },
+      exam: {
+        ...safeExam,
+        assignedClasses: normalizeAssignedClasses({ ...safeExam, examClasses }),
+        hasPassword: Boolean(passwordHash),
+      },
     });
   })
 );

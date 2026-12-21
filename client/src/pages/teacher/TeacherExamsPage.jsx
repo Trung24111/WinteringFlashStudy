@@ -118,7 +118,11 @@ export default function TeacherExamsPage() {
                     <p className="text-xs text-slate-500 mt-1">
                       Mã đề: <span className="font-mono font-bold text-blue-700">{exam.examCode}</span> •{' '}
                       {exam._count.questions} câu • {exam._count.submissions} lượt làm
-                      {exam.class ? ` • Lớp: ${exam.class.name}` : ''}
+                      {exam.assignedClasses?.length > 0
+                        ? ` • Lớp: ${exam.assignedClasses.map((c) => c.name).join(', ')}`
+                        : exam.class
+                          ? ` • Lớp: ${exam.class.name}`
+                          : ''}
                     </p>
                   </div>
                 </div>

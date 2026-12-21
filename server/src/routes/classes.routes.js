@@ -180,13 +180,6 @@ router.get(
             },
           },
         },
-        exams: {
-          where: req.user.role === 'STUDENT' ? { status: 'PUBLISHED' } : undefined,
-          orderBy: { createdAt: 'desc' },
-          include: {
-            _count: { select: { questions: true, submissions: true } },
-          },
-        },
       },
     });
 
@@ -205,7 +198,19 @@ router.get(
       }
     }
 
-    res.json({ class: cls });
+    // Lấy toàn bộ đề giao cho lớp này (cả classId cũ lẫn bảng nhiều-nhiều ExamClass)
+    const exams = await prisma.exam.findMany({
+      where: {
+        ...(req.user.role === 'STUDENT' ? { status: 'PUBLISHED' } : {}),
+        OR: [{ classId: cls.id }, { examClasses: { some: { classId: cls.id } } }],
+      },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        _count: { select: { questions: true, submissions: true } },
+      },
+    });
+
+    res.json({ class: { ...cls, exams } });
   })
 );
 

@@ -102,13 +102,17 @@ router.get(
       classIds.length > 0
         ? prisma.exam.findMany({
             where: {
-              classId: { in: classIds },
               status: 'PUBLISHED',
+              OR: [
+                { classId: { in: classIds } },
+                { examClasses: { some: { classId: { in: classIds } } } },
+              ],
             },
             orderBy: { createdAt: 'desc' },
-            take: 12,
+            take: 20,
             include: {
               class: { select: { id: true, name: true } },
+              examClasses: { include: { class: { select: { id: true, name: true } } } },
               teacher: { select: { id: true, fullName: true } },
               _count: { select: { questions: true } },
             },

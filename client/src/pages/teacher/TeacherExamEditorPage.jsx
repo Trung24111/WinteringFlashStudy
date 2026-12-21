@@ -45,12 +45,13 @@ export default function TeacherExamEditorPage() {
   const [error, setError] = useState('');
   const [warnings, setWarnings] = useState([]);
 
+  const initialClassId = searchParams.get('classId');
   // Thông tin chung & Cấu hình phòng thi
   const [meta, setMeta] = useState({
     title: '',
     description: '',
     mode: 'STANDARD',
-    classId: searchParams.get('classId') || '',
+    classIds: initialClassId ? [initialClassId] : [],
     perQuestionSeconds: publicConfig.defaultPerQuestionSeconds || 10,
     freezeOnWrong: true,
     maxAttempts: '',
@@ -89,11 +90,16 @@ export default function TeacherExamEditorPage() {
         .get(`/exams/${id}`)
         .then((res) => {
           const e = res.data.exam;
+          const assignedIds = Array.isArray(e.assignedClasses) && e.assignedClasses.length > 0
+            ? e.assignedClasses.map((c) => c.id)
+            : e.classId
+              ? [e.classId]
+              : [];
           setMeta({
             title: e.title,
             description: e.description || '',
             mode: e.mode,
-            classId: e.classId || '',
+            classIds: assignedIds,
             perQuestionSeconds: e.perQuestionSeconds,
             freezeOnWrong: e.freezeOnWrong,
             maxAttempts: e.maxAttempts ?? '',
@@ -261,7 +267,8 @@ export default function TeacherExamEditorPage() {
         pdfStorageKey: mode === 'PDF' ? pdfMeta.pdfStorageKey : null,
         pdfOriginalName: mode === 'PDF' ? pdfMeta.pdfOriginalName : null,
         pdfSizeBytes: mode === 'PDF' ? pdfMeta.pdfSizeBytes : null,
-        classId: meta.classId || null,
+        classIds: meta.classIds,
+        classId: meta.classIds[0] || null,
         perQuestionSeconds: Number(meta.perQuestionSeconds) || 10,
         freezeOnWrong: Boolean(meta.freezeOnWrong),
         maxAttempts: meta.maxAttempts ? Number(meta.maxAttempts) : null,
@@ -402,19 +409,64 @@ export default function TeacherExamEditorPage() {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Gán vào lớp học</label>
-            <select
-              value={meta.classId}
-              onChange={(e) => setMeta((m) => ({ ...m, classId: e.target.value }))}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white"
-            >
-              <option value="">— Không gán lớp (chia sẻ bằng mã đề) —</option>
-              {classes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.joinCode})
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-sm font-medium text-slate-700">
+                Giao đề cho nhiều lớp ({meta.classIds.length} lớp đã chọn)
+              </label>
+              {classes.length > 0 && (
+                <div className="flex items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setMeta((m) => ({ ...m, classIds: classes.map((c) => c.id) }))}
+                    className="text-blue-600 font-semibold hover:underline"
+                  >
+                    Chọn tất cả
+                  </button>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    onClick={() => setMeta((m) => ({ ...m, classIds: [] }))}
+                    className="text-slate-500 hover:underline"
+                  >
+                    Bỏ chọn
+                  </button>
+                </div>
+              )}
+            </div>
+            {classes.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 px-3.5 py-2 text-xs text-slate-500">
+                Chưa có lớp học nào (đề sẽ chia sẻ qua mã đề).
+              </div>
+            ) : (
+              <div className="max-h-28 overflow-y-auto rounded-xl border border-slate-300 p-2 flex flex-wrap gap-1.5 bg-slate-50/60">
+                {classes.map((c) => {
+                  const selected = meta.classIds.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() =>
+                        setMeta((m) => ({
+                          ...m,
+                          classIds: selected
+                            ? m.classIds.filter((cid) => cid !== c.id)
+                            : [...m.classIds, c.id],
+                        }))
+                      }
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                        selected
+                          ? 'bg-[#2563EB] text-white border-blue-600 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                      }`}
+                    >
+                      <span>{selected ? '✓' : '+'}</span>
+                      <span>{c.name}</span>
+                      <span className="opacity-75 font-mono text-[10px]">({c.joinCode})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
