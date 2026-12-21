@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+client/node_modules/
+server/node_modules/
+
+# Environment variables
+.env
+.env.local
+server/.env
+client/.env
+client/.env.local
+
+# Build outputs
+client/dist/
+server/dist/
+
+# Uploads (keep folder via .gitkeep)
+server/uploads/*
+!server/uploads/.gitkeep
+
+# Local SQLite DB (if switched from PostgreSQL)
+server/prisma/*.db
+server/prisma/*.db-journal
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

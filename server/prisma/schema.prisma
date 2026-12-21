@@ -1,0 +1,290 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  // Production mặc định dùng PostgreSQL (Neon / Supabase / Vercel Postgres)
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum Role {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+enum UserStatus {
+  ACTIVE
+  LOCKED
+}
+
+enum ExamMode {
+  STANDARD
+  PDF
+}
+
+enum ExamStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+}
+
+enum ShowResultMode {
+  IMMEDIATE
+  AFTER_CLOSE
+  HIDE_ANSWERS
+}
+
+enum OptionKey {
+  A
+  B
+  C
+  D
+}
+
+enum SubmissionStatus {
+  IN_PROGRESS
+  SUBMITTED
+  TIMED_OUT
+}
+
+enum ViolationType {
+  TAB_HIDDEN
+  WINDOW_BLUR
+}
+
+enum AnnouncementLevel {
+  INFO
+  WARNING
+}
+
+// ============================================================================
+// MODELS
+// ============================================================================
+
+model User {
+  id           String     @id @default(cuid())
+  fullName     String
+  email        String     @unique
+  passwordHash String
+  role         Role       @default(STUDENT)
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now())
+  lastLoginAt  DateTime?
+
+  // Relations
+  taughtClasses        Class[]        @relation("TeacherClasses")
+  classMemberships     ClassMember[]  @relation("StudentMemberships")
+  createdExams         Exam[]         @relation("TeacherExams")
+  submissions          Submission[]   @relation("StudentSubmissions")
+  createdAnnouncements Announcement[] @relation("AdminAnnouncements")
+  auditLogs            AuditLog[]     @relation("AuditActor")
+
+  @@index([role, status])
+  @@index([createdAt])
+}
+
+model Class {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  joinCode    String   @unique
+  teacherId   String
+  createdAt   DateTime @default(now())
+
+  // Relations
+  teacher User          @relation("TeacherClasses", fields: [teacherId], references: [id], onDelete: Cascade)
+  members ClassMember[]
+  exams   Exam[]
+
+  @@index([teacherId])
+  @@index([createdAt])
+}
+
+model ClassMember {
+  id        String   @id @default(cuid())
+  classId   String
+  studentId String
+  joinedAt  DateTime @default(now())
+
+  // Relations
+  class   Class @relation(fields: [classId], references: [id], onDelete: Cascade)
+  student User  @relation("StudentMemberships", fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([classId, studentId])
+  @@index([studentId])
+}
+
+model Exam {
+  id                 String         @id @default(cuid())
+  title              String
+  description        String?
+  examCode           String         @unique
+  mode               ExamMode       @default(STANDARD)
+  pdfStorageKey      String?
+  pdfOriginalName    String?
+  pdfSizeBytes       Int?
+  teacherId          String
+  classId            String?
+  perQuestionSeconds Int            @default(10)
+  freezeOnWrong      Boolean        @default(true)
+  openAt             DateTime?
+  closeAt            DateTime?
+  maxAttempts        Int?
+  passwordHash       String?
+  shuffleQuestions   Boolean        @default(false)
+  shuffleOptions     Boolean        @default(false)
+  antiCheatEnabled   Boolean        @default(false)
+  showResultMode     ShowResultMode @default(IMMEDIATE)
+  status             ExamStatus     @default(DRAFT)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  // Relations
+  teacher     User         @relation("TeacherExams", fields: [teacherId], references: [id], onDelete: Cascade)
+  class       Class?       @relation(fields: [classId], references: [id], onDelete: SetNull)
+  questions   Question[]
+  submissions Submission[]
+
+  @@index([teacherId, status])
+  @@index([classId])
+  @@index([status, createdAt])
+  @@index([mode])
+}
+
+model Question {
+  id            String    @id @default(cuid())
+  examId        String
+  orderIndex    Int
+  content       String
+  optionA       String?
+  optionB       String?
+  optionC       String?
+  optionD       String?
+  correctOption OptionKey
+  explanation   String?
+  points        Float     @default(1)
+
+  // Relations
+  exam    Exam               @relation(fields: [examId], references: [id], onDelete: Cascade)
+  answers SubmissionAnswer[]
+
+  @@unique([examId, orderIndex])
+  @@index([examId])
+}
+
+model Submission {
+  id                   String           @id @default(cuid())
+  examId               String
+  studentId            String
+  attemptNumber        Int              @default(1)
+  status               SubmissionStatus @default(IN_PROGRESS)
+  questionOrderJson    String
+  currentQuestionIndex Int              @default(0)
+  questionStartedAt    DateTime?
+  questionExpiresAt    DateTime?
+  isCurrentLocked      Boolean          @default(false)
+  lockedUntil          DateTime?
+  startedAt            DateTime         @default(now())
+  submittedAt          DateTime?
+  score                Float?
+  correctCount         Int?
+  wrongCount           Int?
+  unansweredCount      Int?
+  totalQuestions       Int
+  violationCount       Int              @default(0)
+
+  // Relations
+  exam       Exam               @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student    User               @relation("StudentSubmissions", fields: [studentId], references: [id], onDelete: Cascade)
+  answers    SubmissionAnswer[]
+  violations ViolationLog[]
+
+  @@index([examId, studentId])
+  @@index([studentId, startedAt])
+  @@index([examId, status])
+  @@index([submittedAt])
+}
+
+model SubmissionAnswer {
+  id             String     @id @default(cuid())
+  submissionId   String
+  questionId     String
+  selectedOption OptionKey?
+  isCorrect      Boolean?
+  isTimedOut     Boolean    @default(false)
+  timeSpentMs    Int?
+  answeredAt     DateTime?
+  frozenUntil    DateTime?
+  updatedAt      DateTime   @updatedAt
+
+  // Relations
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  question   Question   @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([submissionId, questionId])
+  @@index([submissionId])
+  @@index([questionId])
+}
+
+model ViolationLog {
+  id           String        @id @default(cuid())
+  submissionId String
+  type         ViolationType
+  occurredAt   DateTime      @default(now())
+  note         String?
+
+  // Relations
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId, occurredAt])
+}
+
+model SystemSetting {
+  id                        String   @id @default(cuid())
+  key                       String   @unique @default("default")
+  allowRegistration         Boolean  @default(true)
+  defaultPerQuestionSeconds Int      @default(10)
+  maxPdfSizeMb              Int      @default(15)
+  maxDocSizeMb              Int      @default(5)
+  maintenanceMode           Boolean  @default(false)
+  updatedAt                 DateTime @updatedAt
+}
+
+model Announcement {
+  id          String            @id @default(cuid())
+  title       String
+  content     String
+  level       AnnouncementLevel @default(INFO)
+  isActive    Boolean           @default(true)
+  createdById String
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  // Relations
+  createdBy User @relation("AdminAnnouncements", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([isActive, createdAt])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorId      String
+  action       String
+  targetType   String
+  targetId     String?
+  metadataJson String?
+  createdAt    DateTime @default(now())
+
+  // Relations
+  actor User @relation("AuditActor", fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([actorId, createdAt])
+  @@index([action])
+  @@index([createdAt])
+}
