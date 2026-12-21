@@ -89,7 +89,9 @@ router.get(
         class: {
           include: {
             teacher: { select: { id: true, fullName: true } },
-            _count: { select: { exams: true, members: true } },
+            exams: { where: { status: 'PUBLISHED' }, select: { id: true } },
+            examClasses: { where: { exam: { status: 'PUBLISHED' } }, select: { examId: true } },
+            _count: { select: { members: true } },
           },
         },
       },
@@ -151,10 +153,18 @@ router.get(
         completedSubmissions: completedCount,
         averageScore: scoreAgg._avg.score != null ? Number(scoreAgg._avg.score.toFixed(2)) : null,
       },
-      classes: memberships.map((m) => ({
-        ...m.class,
-        joinedAt: m.joinedAt,
-      })),
+      classes: memberships.map((m) => {
+        const uniqueExamIds = new Set([
+          ...(m.class.exams || []).map((e) => e.id),
+          ...(m.class.examClasses || []).map((ec) => ec.examId),
+        ]);
+        const { exams: _e, examClasses: _ec, ...restClass } = m.class;
+        return {
+          ...restClass,
+          _count: { ...m.class._count, exams: uniqueExamIds.size },
+          joinedAt: m.joinedAt,
+        };
+      }),
       availableExams,
       recentSubmissions,
     });

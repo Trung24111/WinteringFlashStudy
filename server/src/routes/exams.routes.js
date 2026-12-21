@@ -505,24 +505,21 @@ router.patch(
       if (data.questions) {
         const existingQs = await tx.question.findMany({
           where: { examId: existing.id },
-          select: { id: true },
         });
-        const existingIds = new Set(existingQs.map((q) => q.id));
-        const incomingIds = new Set(data.questions.filter((q) => q.id && existingIds.has(q.id)).map((q) => q.id));
+        const existingById = new Map(existingQs.map((q) => [q.id, q]));
+        const incomingIds = new Set(
+          data.questions.filter((q) => q.id && existingById.has(q.id)).map((q) => q.id)
+        );
 
         // Xóa các câu đã bị giáo viên xóa khỏi đề
-        const toDeleteIds = [...existingIds].filter((qid) => !incomingIds.has(qid));
+        const toDeleteIds = existingQs.map((q) => q.id).filter((qid) => !incomingIds.has(qid));
         if (toDeleteIds.length > 0) {
           await tx.question.deleteMany({ where: { id: { in: toDeleteIds } } });
         }
 
-        // Tránh va chạm unique (examId, orderIndex) khi cập nhật thứ tự
-        if (incomingIds.size > 0) {
-          await tx.question.updateMany({
-            where: { id: { in: [...incomingIds] } },
-            data: { orderIndex: { increment: 10000 } },
-          });
-        }
+        // Chỉ cập nhật những câu thực sự bị thay đổi (tối ưu cực mạnh cho đề 400-500 câu!)
+        const toUpdate = [];
+        const toCreate = [];
 
         for (let idx = 0; idx < data.questions.length; idx++) {
           const q = data.questions[idx];
@@ -538,15 +535,46 @@ router.patch(
             points: q.points ?? 1,
           };
 
-          if (q.id && existingIds.has(q.id)) {
-            await tx.question.update({ where: { id: q.id }, data: qData });
+          const old = q.id ? existingById.get(q.id) : null;
+          if (old) {
+            const changed =
+              old.orderIndex !== qData.orderIndex ||
+              old.content !== qData.content ||
+              (old.optionA ?? null) !== qData.optionA ||
+              (old.optionB ?? null) !== qData.optionB ||
+              (old.optionC ?? null) !== qData.optionC ||
+              (old.optionD ?? null) !== qData.optionD ||
+              old.correctOption !== qData.correctOption ||
+              (old.explanation ?? null) !== qData.explanation ||
+              old.points !== qData.points;
+            if (changed) {
+              toUpdate.push({ id: old.id, data: qData });
+            }
           } else {
-            await tx.question.create({ data: { examId: existing.id, ...qData } });
+            toCreate.push({ examId: existing.id, ...qData });
           }
+        }
+
+        if (toUpdate.length > 0) {
+          const orderChanged = toUpdate.some((u) => existingById.get(u.id).orderIndex !== u.data.orderIndex);
+          if (orderChanged) {
+            await tx.question.updateMany({
+              where: { id: { in: toUpdate.map((u) => u.id) } },
+              data: { orderIndex: { increment: 100000 } },
+            });
+          }
+          for (let i = 0; i < toUpdate.length; i += 25) {
+            const chunk = toUpdate.slice(i, i + 25);
+            await Promise.all(chunk.map((u) => tx.question.update({ where: { id: u.id }, data: u.data })));
+          }
+        }
+
+        if (toCreate.length > 0) {
+          await tx.question.createMany({ data: toCreate });
         }
       }
     },
-    { timeout: 15000 }
+    { timeout: 30000 }
   );
 
     const refreshed = await prisma.exam.findUnique({

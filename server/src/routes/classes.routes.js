@@ -32,6 +32,21 @@ async function assertClassOwnershipOrAdmin(classId, user) {
   return cls;
 }
 
+function withAccurateExamCount(cls) {
+  const uniqueIds = new Set([
+    ...(cls.exams || []).map((e) => e.id),
+    ...(cls.examClasses || []).map((ec) => ec.examId),
+  ]);
+  const { exams: _e, examClasses: _ec, ...rest } = cls;
+  return {
+    ...rest,
+    _count: {
+      ...cls._count,
+      exams: uniqueIds.size,
+    },
+  };
+}
+
 // GET /api/classes
 router.get(
   '/',
@@ -42,10 +57,12 @@ router.get(
         where: { teacherId: req.user.id },
         orderBy: { createdAt: 'desc' },
         include: {
-          _count: { select: { members: true, exams: true } },
+          exams: { select: { id: true } },
+          examClasses: { select: { examId: true } },
+          _count: { select: { members: true } },
         },
       });
-      return res.json({ classes });
+      return res.json({ classes: classes.map(withAccurateExamCount) });
     }
 
     if (req.user.role === 'STUDENT') {
@@ -56,14 +73,16 @@ router.get(
           class: {
             include: {
               teacher: { select: { id: true, fullName: true, email: true } },
-              _count: { select: { members: true, exams: true } },
+              exams: { where: { status: 'PUBLISHED' }, select: { id: true } },
+              examClasses: { where: { exam: { status: 'PUBLISHED' } }, select: { examId: true } },
+              _count: { select: { members: true } },
             },
           },
         },
       });
       return res.json({
         classes: memberships.map((m) => ({
-          ...m.class,
+          ...withAccurateExamCount(m.class),
           joinedAt: m.joinedAt,
         })),
       });
@@ -74,10 +93,12 @@ router.get(
       orderBy: { createdAt: 'desc' },
       include: {
         teacher: { select: { id: true, fullName: true, email: true } },
-        _count: { select: { members: true, exams: true } },
+        exams: { select: { id: true } },
+        examClasses: { select: { examId: true } },
+        _count: { select: { members: true } },
       },
     });
-    return res.json({ classes });
+    return res.json({ classes: classes.map(withAccurateExamCount) });
   })
 );
 

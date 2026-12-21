@@ -379,7 +379,7 @@ router.get(
         : {}),
     };
 
-    const [total, classes] = await Promise.all([
+    const [total, rawClasses] = await Promise.all([
       prisma.class.count({ where }),
       prisma.class.findMany({
         where,
@@ -388,10 +388,24 @@ router.get(
         take: limit,
         include: {
           teacher: { select: { id: true, fullName: true, email: true } },
-          _count: { select: { members: true, exams: true } },
+          exams: { select: { id: true } },
+          examClasses: { select: { examId: true } },
+          _count: { select: { members: true } },
         },
       }),
     ]);
+
+    const classes = rawClasses.map((cls) => {
+      const uniqueExamIds = new Set([
+        ...(cls.exams || []).map((e) => e.id),
+        ...(cls.examClasses || []).map((ec) => ec.examId),
+      ]);
+      const { exams: _e, examClasses: _ec, ...rest } = cls;
+      return {
+        ...rest,
+        _count: { ...cls._count, exams: uniqueExamIds.size },
+      };
+    });
 
     res.json({
       classes,
