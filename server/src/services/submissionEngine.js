@@ -385,29 +385,29 @@ export async function handleSubmitAnswer({ submissionId, studentId, selectedOpti
 
   // TRƯỜNG HỢP 1: TRẢ LỜI ĐÚNG (hoặc đề không bật freezeOnWrong) -> QUA CÂU NGAY
   if (isCorrect || !submission.exam.freezeOnWrong) {
-    await prisma.submissionAnswer.create({
-      data: {
-        submissionId: submission.id,
-        questionId: question.id,
-        selectedOption: originalOption,
-        isCorrect,
-        isTimedOut: false,
-        timeSpentMs,
-        answeredAt: now,
-        frozenUntil: null,
-      },
-    });
+    const newAnswerData = {
+      submissionId: submission.id,
+      questionId: question.id,
+      selectedOption: originalOption,
+      isCorrect,
+      isTimedOut: false,
+      timeSpentMs,
+      answeredAt: now,
+      frozenUntil: null,
+    };
 
-    const nextIdx = submission.currentQuestionIndex + 1;
-    const updatedForStats = await loadSubmissionFull(submissionId);
-    const qMap = new Map(updatedForStats.exam.questions.map((q) => [q.id, q]));
-    const aMap = new Map(updatedForStats.answers.map((a) => [a.questionId, a]));
+    // Tính thống kê trực tiếp trên bộ nhớ (tránh 2 lần query loadSubmissionFull dư thừa)
+    const nextAnswers = [...submission.answers, newAnswerData];
+    const qMap = new Map(submission.exam.questions.map((q) => [q.id, q]));
+    const aMap = new Map(nextAnswers.map((a) => [a.questionId, a]));
     const stats = computeSummaryStats(order, qMap, aMap);
 
-    if (nextIdx >= order.length) {
-      await prisma.submission.update({
-        where: { id: submission.id },
-        data: {
+    const nextIdx = submission.currentQuestionIndex + 1;
+    const isFinished = nextIdx >= order.length;
+    const nextExpires = isFinished ? null : new Date(now.getTime() + perQMs);
+
+    const updateSubData = isFinished
+      ? {
           status: 'SUBMITTED',
           currentQuestionIndex: order.length,
           questionStartedAt: null,
@@ -419,13 +419,8 @@ export async function handleSubmitAnswer({ submissionId, studentId, selectedOpti
           correctCount: stats.correctCount,
           wrongCount: stats.wrongCount,
           unansweredCount: stats.unansweredCount,
-        },
-      });
-    } else {
-      const nextExpires = new Date(now.getTime() + perQMs);
-      await prisma.submission.update({
-        where: { id: submission.id },
-        data: {
+        }
+      : {
           currentQuestionIndex: nextIdx,
           questionStartedAt: now,
           questionExpiresAt: nextExpires,
@@ -434,18 +429,26 @@ export async function handleSubmitAnswer({ submissionId, studentId, selectedOpti
           correctCount: stats.correctCount,
           wrongCount: stats.wrongCount,
           unansweredCount: stats.unansweredCount,
-        },
-      });
-    }
+        };
 
-    const refreshed = await loadSubmissionFull(submissionId);
-    const state = buildActiveSubmissionPayload(refreshed, now);
+    // Gom 2 lệnh ghi vào 1 transaction duy nhất (giảm 50% độ trễ mạng DB)
+    const [createdAnswer] = await prisma.$transaction([
+      prisma.submissionAnswer.create({ data: newAnswerData }),
+      prisma.submission.update({ where: { id: submission.id }, data: updateSubData }),
+    ]);
+
+    const inMemorySubmission = {
+      ...submission,
+      ...updateSubData,
+      answers: [...submission.answers, createdAnswer],
+    };
+    const state = buildActiveSubmissionPayload(inMemorySubmission, now);
 
     return {
       isCorrect,
       isFrozen: false,
       lockedUntil: null,
-      isFinished: refreshed.status !== 'IN_PROGRESS',
+      isFinished,
       nextQuestion: state.currentQuestion,
       serverTime: now.toISOString(),
       state,
@@ -454,38 +457,41 @@ export async function handleSubmitAnswer({ submissionId, studentId, selectedOpti
 
   // TRƯỜNG HỢP 2: TRẢ LỜI SAI & freezeOnWrong = true -> ĐÓNG BĂNG ĐẾN HẾT 10S
   const frozenUntil = new Date(Math.max(now.getTime(), expiresMs));
+  const wrongAnswerData = {
+    submissionId: submission.id,
+    questionId: question.id,
+    selectedOption: originalOption,
+    isCorrect: false,
+    isTimedOut: false,
+    timeSpentMs,
+    answeredAt: now,
+    frozenUntil,
+  };
 
-  await prisma.submissionAnswer.create({
-    data: {
-      submissionId: submission.id,
-      questionId: question.id,
-      selectedOption: originalOption,
-      isCorrect: false,
-      isTimedOut: false,
-      timeSpentMs,
-      answeredAt: now,
-      frozenUntil,
-    },
-  });
-
-  const updatedForStats = await loadSubmissionFull(submissionId);
-  const qMap = new Map(updatedForStats.exam.questions.map((q) => [q.id, q]));
-  const aMap = new Map(updatedForStats.answers.map((a) => [a.questionId, a]));
+  const nextAnswers = [...submission.answers, wrongAnswerData];
+  const qMap = new Map(submission.exam.questions.map((q) => [q.id, q]));
+  const aMap = new Map(nextAnswers.map((a) => [a.questionId, a]));
   const stats = computeSummaryStats(order, qMap, aMap);
 
-  await prisma.submission.update({
-    where: { id: submission.id },
-    data: {
-      isCurrentLocked: true,
-      lockedUntil: frozenUntil,
-      correctCount: stats.correctCount,
-      wrongCount: stats.wrongCount,
-      unansweredCount: stats.unansweredCount,
-    },
-  });
+  const lockUpdateData = {
+    isCurrentLocked: true,
+    lockedUntil: frozenUntil,
+    correctCount: stats.correctCount,
+    wrongCount: stats.wrongCount,
+    unansweredCount: stats.unansweredCount,
+  };
 
-  const refreshed = await loadSubmissionFull(submissionId);
-  const state = buildActiveSubmissionPayload(refreshed, now);
+  const [createdWrongAnswer] = await prisma.$transaction([
+    prisma.submissionAnswer.create({ data: wrongAnswerData }),
+    prisma.submission.update({ where: { id: submission.id }, data: lockUpdateData }),
+  ]);
+
+  const inMemorySubmission = {
+    ...submission,
+    ...lockUpdateData,
+    answers: [...submission.answers, createdWrongAnswer],
+  };
+  const state = buildActiveSubmissionPayload(inMemorySubmission, now);
 
   // Đóng băng chờ hết 10s và trả về đáp án đúng để học sinh xem ngay
   return {

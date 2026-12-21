@@ -26,6 +26,7 @@ export default function StudentExamRoomPage() {
   const serverOffsetRef = useRef(0);
   const [remainingMs, setRemainingMs] = useState(10000);
   const [answering, setAnswering] = useState(false);
+  const [pendingOption, setPendingOption] = useState(null);
   const [flashCorrect, setFlashCorrect] = useState(false);
 
   // Chống gọi /advance nhiều lần cùng lúc
@@ -106,7 +107,7 @@ export default function StudentExamRoomPage() {
           setError(getErrorMessage(err));
         }
       }
-    }, 50);
+    }, 100);
 
     return () => clearInterval(timer);
   }, [state, submissionId, applyServerState]);
@@ -167,6 +168,7 @@ export default function StudentExamRoomPage() {
     }
 
     setAnswering(true);
+    setPendingOption(optionKey);
     setError('');
     try {
       const res = await api.post(`/submissions/${submissionId}/answer`, {
@@ -174,17 +176,20 @@ export default function StudentExamRoomPage() {
       });
 
       if (res.data.isCorrect) {
-        // Hiệu ứng xác nhận xanh rất ngắn (~180ms) rồi chuyển ngay sang câu mới
+        // Hiệu ứng xác nhận xanh rất ngắn (~100ms) rồi chuyển ngay sang câu mới
         setFlashCorrect(true);
         setTimeout(() => {
           setFlashCorrect(false);
+          setPendingOption(null);
           if (res.data.state) applyServerState(res.data.state);
-        }, 180);
+        }, 100);
       } else {
         // Trả lời sai -> đóng băng ngay lập tức, đồng hồ vẫn đếm về 0s
+        setPendingOption(null);
         if (res.data.state) applyServerState(res.data.state);
       }
     } catch (err) {
+      setPendingOption(null);
       // Nếu backend trả 423 Locked -> đồng bộ lại state đóng băng
       if (err?.response?.status === 423) {
         const refreshed = await api.get(`/submissions/${submissionId}`).catch(() => null);
@@ -355,6 +360,7 @@ export default function StudentExamRoomPage() {
               <div className="grid gap-3">
                 {currentQuestion.options.map((opt) => {
                   const isPicked = currentQuestion.selectedOption === opt.key;
+                  const isPending = pendingOption === opt.key;
                   const isCorrectReveal = isLocked && currentQuestion.correctOption === opt.key;
                   return (
                     <button
@@ -369,7 +375,9 @@ export default function StudentExamRoomPage() {
                             : isPicked
                               ? 'border-red-500 bg-red-50 text-red-900 cursor-not-allowed'
                               : 'border-slate-200 bg-slate-100/70 text-slate-400 cursor-not-allowed opacity-70'
-                          : 'border-slate-200 bg-white hover:border-[#2563EB] hover:bg-blue-50/60 active:scale-[0.99] cursor-pointer'
+                          : isPending
+                            ? 'border-blue-600 bg-blue-50 text-blue-900 scale-[0.99]'
+                            : 'border-slate-200 bg-white hover:border-[#2563EB] hover:bg-blue-50/60 active:scale-[0.99] cursor-pointer'
                       }`}
                     >
                       <div className="flex items-center gap-3.5">
