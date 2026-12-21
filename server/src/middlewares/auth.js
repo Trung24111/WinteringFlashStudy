@@ -65,8 +65,8 @@ export async function authenticate(req, _res, next) {
       throw new AppError(403, 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.');
     }
 
-    // Kiểm tra chế độ bảo trì: chỉ ADMIN được phép thao tác khi maintenanceMode = true
-    if (user.role !== 'ADMIN') {
+    // Kiểm tra chế độ bảo trì: ADMIN và tài khoản Admin gốc (kể cả khi đang chuyển vai trò thử nghiệm) luôn được phép truy cập
+    if (user.role !== 'ADMIN' && !isMasterAdminUser(user)) {
       const settings = await getSystemSettings();
       if (settings.maintenanceMode) {
         throw new AppError(

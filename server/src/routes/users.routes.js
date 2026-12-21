@@ -10,11 +10,20 @@ import {
 } from '../middlewares/auth.js';
 import { recordAuditLog } from '../services/auditService.js';
 import { AppError, asyncHandler } from '../middlewares/errorHandler.js';
+import { normalizeFullName, validateProperFullName } from '../utils/validators.js';
 
 const router = express.Router();
 
 const updateProfileSchema = z.object({
-  fullName: z.string().trim().min(2, 'Họ tên phải có ít nhất 2 ký tự.').max(120),
+  fullName: z
+    .string()
+    .transform(normalizeFullName)
+    .superRefine((val, ctx) => {
+      const err = validateProperFullName(val);
+      if (err) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+      }
+    }),
 });
 
 const changePasswordSchema = z.object({

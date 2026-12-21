@@ -5,6 +5,43 @@ import { getHomePathForRole, useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../api/axios';
 import ThemeToggleButton from '../../components/common/ThemeToggleButton';
 
+const GMAIL_REGEX = /^[a-z0-9](?:[a-z0-9._%+-]{2,62}[a-z0-9])?@gmail\.com$/;
+const VIETNAMESE_NAME_REGEX = /^[\p{L}]+(?:\s+[\p{L}]+)+$/u;
+const REPEATED_CHAR_REGEX = /(.)\1{2,}/iu;
+const JUNK_WORDS = new Set([
+  'test', 'testing', 'user', 'admin', 'guest', 'demo',
+  'abc', 'abcd', 'xyz', 'asdf', 'qwer', 'qwerty', 'zxcv',
+  'haha', 'hihi', 'hehe', 'huhu', 'kaka', 'noname', 'unknown', 'anonymous',
+]);
+
+function validateRegistrationInputs({ fullName, email }) {
+  const cleanedName = fullName.trim().replace(/\s+/g, ' ');
+  if (cleanedName.length < 5 || cleanedName.length > 80 || !VIETNAMESE_NAME_REGEX.test(cleanedName)) {
+    return 'Họ và tên phải gồm ít nhất 2 từ, chỉ chứa chữ cái tiếng Việt (ví dụ: Nguyễn Văn A).';
+  }
+  const words = cleanedName.split(' ');
+  if (words.length < 2 || words.length > 6 || words[0].length < 2) {
+    return 'Họ và tên phải có đầy đủ Họ và Tên (ví dụ: Nguyễn Văn A).';
+  }
+  if (words[0][0] !== words[0][0].toLocaleUpperCase('vi-VN')) {
+    return 'Họ và tên phải viết hoa chữ cái đầu đúng định dạng (ví dụ: Nguyễn Văn A).';
+  }
+  const lowerWords = words.map((w) => w.toLowerCase());
+  if (
+    REPEATED_CHAR_REGEX.test(cleanedName) ||
+    lowerWords.some((w) => JUNK_WORDS.has(w)) ||
+    (words.length === 2 && lowerWords[0] === lowerWords[1])
+  ) {
+    return 'Vui lòng nhập họ và tên thật đúng định dạng (ví dụ: Nguyễn Văn A), không đặt tên hời hợt.';
+  }
+
+  const cleanedEmail = email.trim().toLowerCase();
+  if (!GMAIL_REGEX.test(cleanedEmail)) {
+    return 'Email đăng ký phải có dạng Gmail hợp lệ (ví dụ: abcd1234@gmail.com).';
+  }
+  return null;
+}
+
 export default function RegisterPage() {
   const { register, publicConfig } = useAuth();
   const navigate = useNavigate();
@@ -13,7 +50,6 @@ export default function RegisterPage() {
     fullName: '',
     email: '',
     password: '',
-    role: 'STUDENT',
   });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -21,11 +57,18 @@ export default function RegisterPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
+    const clientErr = validateRegistrationInputs(form);
+    if (clientErr) {
+      setError(clientErr);
+      return;
+    }
+
     setSubmitting(true);
     try {
       const user = await register({
-        fullName: form.fullName,
-        email: form.email,
+        fullName: form.fullName.trim().replace(/\s+/g, ' '),
+        email: form.email.trim().toLowerCase(),
         password: form.password,
         role: 'STUDENT',
       });
@@ -76,26 +119,33 @@ export default function RegisterPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Họ và tên</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Họ và tên thật <span className="text-xs text-slate-400">(VD: Nguyễn Văn A)</span>
+              </label>
               <input
                 type="text"
                 required
-                minLength={2}
+                minLength={5}
                 value={form.fullName}
                 onChange={(e) => setForm((f) => ({ ...f, fullName: e.target.value }))}
                 placeholder="Nguyễn Văn A"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
               />
+              <p className="text-[11px] text-slate-500 mt-1">
+                Gồm ít nhất 2 từ, viết hoa chữ cái đầu, không chứa số hay ký tự lạ.
+              </p>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Email</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Gmail đăng ký <span className="text-xs text-slate-400">(bắt buộc @gmail.com)</span>
+              </label>
               <input
                 type="email"
                 required
                 value={form.email}
                 onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                placeholder="email@domain.com"
+                placeholder="abcd1234@gmail.com"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
               />
             </div>

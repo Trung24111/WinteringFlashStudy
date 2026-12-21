@@ -2,15 +2,42 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
-import { authenticate, sanitizeUser, signAccessToken } from '../middlewares/auth.js';
+import {
+  authenticate,
+  isMasterAdminUser,
+  sanitizeUser,
+  signAccessToken,
+} from '../middlewares/auth.js';
 import { AppError, asyncHandler } from '../middlewares/errorHandler.js';
 import { getSystemSettings } from '../services/settingsService.js';
+import {
+  normalizeFullName,
+  validateGmail,
+  validateProperFullName,
+} from '../utils/validators.js';
 
 const router = express.Router();
 
 const registerSchema = z.object({
-  fullName: z.string().trim().min(2, 'Họ tên phải có ít nhất 2 ký tự.').max(120),
-  email: z.string().trim().toLowerCase().email('Email không hợp lệ.'),
+  fullName: z
+    .string()
+    .transform(normalizeFullName)
+    .superRefine((val, ctx) => {
+      const err = validateProperFullName(val);
+      if (err) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+      }
+    }),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .superRefine((val, ctx) => {
+      const err = validateGmail(val);
+      if (err) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+      }
+    }),
   password: z.string().min(6, 'Mật khẩu phải có ít nhất 6 ký tự.').max(128),
   // Bảo mật vai trò: Đăng ký công khai CHỈ cấp vai trò STUDENT (Giáo viên/Admin do Admin cấp)
   role: z
@@ -90,7 +117,7 @@ router.post(
       throw new AppError(403, 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.');
     }
 
-    if (user.role !== 'ADMIN') {
+    if (user.role !== 'ADMIN' && !isMasterAdminUser(user)) {
       const settings = await getSystemSettings();
       if (settings.maintenanceMode) {
         throw new AppError(503, 'Hệ thống đang bảo trì. Chỉ quản trị viên mới có thể đăng nhập lúc này.', {

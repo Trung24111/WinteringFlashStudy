@@ -13,6 +13,7 @@ import { api, getErrorMessage } from '../../api/axios';
 import Modal from '../../components/common/Modal';
 import PdfBlobViewer from '../../components/exam/PdfBlobViewer';
 import ThemeToggleButton from '../../components/common/ThemeToggleButton';
+import AnnouncementBanner from '../../components/common/AnnouncementBanner';
 
 export default function StudentExamRoomPage() {
   const { id: submissionId } = useParams();
@@ -267,6 +268,7 @@ export default function StudentExamRoomPage() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] flex flex-col">
+      <AnnouncementBanner floatingOnly />
       {/* Focused Exam Header */}
       <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
