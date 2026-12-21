@@ -13,6 +13,21 @@ import { AppError } from '../middlewares/errorHandler.js';
  * - Đóng tab / F5 không thể câu giờ: `syncSubmissionTimer` tự chốt hết giờ các câu đã quá hạn.
  */
 
+export const MAX_CONSECUTIVE_SKIPPED = 5;
+
+function countTrailingConsecutiveTimeouts(order, upToIndex, answersByQId) {
+  let streak = 0;
+  for (let i = upToIndex - 1; i >= 0; i--) {
+    const ans = answersByQId.get(order[i].questionId);
+    if (ans && ans.isTimedOut && !ans.selectedOption) {
+      streak += 1;
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
 export function parseQuestionOrder(submission) {
   try {
     const parsed = JSON.parse(submission.questionOrderJson || '[]');
@@ -115,8 +130,10 @@ export async function syncSubmissionTimer(submissionId, now = new Date()) {
   let qExpiresAt = new Date(submission.questionExpiresAt);
   let changed = false;
   let endedByTimeout = false;
+  let autoSubmittedByIdle = false;
 
   // Vòng lặp chốt tất cả các câu đã quá hạn (chống tắt tab/F5 câu giờ)
+  // Nếu bỏ qua 5 câu liên tiếp -> tự động nộp bài & chấm điểm ngay!
   while (currentIdx < order.length && now.getTime() >= qExpiresAt.getTime()) {
     changed = true;
     const currentItem = order[currentIdx];
@@ -144,6 +161,13 @@ export async function syncSubmissionTimer(submissionId, now = new Date()) {
     currentIdx += 1;
     qStartedAt = new Date(qExpiresAt.getTime());
     qExpiresAt = new Date(qStartedAt.getTime() + perQMs);
+
+    // Kiểm tra bỏ qua 5 câu liên tiếp -> dừng ngay và nộp bài tự động
+    if (countTrailingConsecutiveTimeouts(order, currentIdx, answersByQId) >= MAX_CONSECUTIVE_SKIPPED) {
+      autoSubmittedByIdle = true;
+      endedByTimeout = true;
+      break;
+    }
   }
 
   if (!changed) {
@@ -152,8 +176,8 @@ export async function syncSubmissionTimer(submissionId, now = new Date()) {
 
   const stats = computeSummaryStats(order, questionsById, answersByQId);
 
-  if (currentIdx >= order.length) {
-    // Hoàn thành toàn bộ câu hỏi -> chốt điểm
+  if (currentIdx >= order.length || autoSubmittedByIdle) {
+    // Hoàn thành toàn bộ câu hỏi hoặc bỏ qua 5 câu liên tiếp -> tự động nộp & chốt điểm
     await prisma.submission.update({
       where: { id: submission.id },
       data: {
@@ -163,7 +187,7 @@ export async function syncSubmissionTimer(submissionId, now = new Date()) {
         questionExpiresAt: null,
         isCurrentLocked: false,
         lockedUntil: null,
-        submittedAt: now,
+        submittedAt: autoSubmittedByIdle ? qStartedAt : now,
         score: stats.score,
         correctCount: stats.correctCount,
         wrongCount: stats.wrongCount,
@@ -255,6 +279,11 @@ export function buildActiveSubmissionPayload(submission, now = new Date()) {
   const correctCount = submission.answers.filter((a) => a.isCorrect === true).length;
   const wrongCount = submission.answers.filter((a) => a.isCorrect === false && !a.isTimedOut).length;
   const unansweredCount = submission.answers.filter((a) => a.isTimedOut).length;
+  const consecutiveTimeouts = countTrailingConsecutiveTimeouts(
+    order,
+    submission.currentQuestionIndex,
+    answersByQId
+  );
 
   return {
     serverTime: now.toISOString(),
@@ -275,6 +304,8 @@ export function buildActiveSubmissionPayload(submission, now = new Date()) {
       correctCount,
       wrongCount,
       unansweredCount,
+      consecutiveTimeouts,
+      maxConsecutiveTimeouts: MAX_CONSECUTIVE_SKIPPED,
       violationCount: submission.violationCount,
     },
     exam: {
@@ -592,6 +623,29 @@ export async function handleFinishSubmissionEarly({ submissionId, studentId }) {
   });
 
   return loadSubmissionFull(submissionId);
+}
+
+/**
+ * Đồng bộ các bài thi đang IN_PROGRESS đã quá hạn của 1 đề thi
+ * (giúp tự động chốt điểm học sinh đã tắt web bỏ qua >= 5 câu liên tiếp khi GV xem bảng điểm).
+ */
+export async function syncStaleExamSubmissions(examId) {
+  const now = new Date();
+  const stale = await prisma.submission.findMany({
+    where: {
+      examId,
+      status: 'IN_PROGRESS',
+      questionExpiresAt: { lte: now },
+    },
+    select: { id: true },
+    take: 50,
+  });
+
+  if (stale.length === 0) return;
+
+  for (const s of stale) {
+    await syncSubmissionTimer(s.id, now).catch(() => {});
+  }
 }
 
 /**

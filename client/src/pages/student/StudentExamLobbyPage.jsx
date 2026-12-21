@@ -123,6 +123,12 @@ export default function StudentExamLobbyPage() {
                     : 'Ghi nhận sai và chuyển ngay câu tiếp theo.'}
                 </span>
               </li>
+              <li className="flex items-start gap-2">
+                <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-amber-700">Tự động nộp bài:</strong> Nếu bỏ qua <strong>5 câu liên tiếp</strong> không chọn đáp án (hoặc thoát web không nộp), hệ thống sẽ tự động nộp bài và chấm điểm.
+                </span>
+              </li>
               {exam.antiCheatEnabled && (
                 <li className="flex items-start gap-2">
                   <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />

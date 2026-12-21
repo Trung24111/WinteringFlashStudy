@@ -304,6 +304,14 @@ export default function StudentExamRoomPage() {
             <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{error}</div>
           )}
 
+          {submission.consecutiveTimeouts >= 2 && (
+            <div className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs sm:text-sm text-amber-900 font-medium flex items-center justify-between gap-2">
+              <span>
+                ⚠️ Bạn đã bỏ qua <strong>{submission.consecutiveTimeouts}/{submission.maxConsecutiveTimeouts || 5} câu liên tiếp</strong>. Bỏ qua đủ {submission.maxConsecutiveTimeouts || 5} câu liên tiếp hệ thống sẽ tự động nộp bài và chấm điểm!
+              </span>
+            </div>
+          )}
+
           {exam.mode === 'PDF' ? (
             <PdfBlobViewer examId={exam.id} className="h-[640px]" />
           ) : (

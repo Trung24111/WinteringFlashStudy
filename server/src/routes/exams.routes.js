@@ -15,6 +15,7 @@ import {
 import { getSystemSettings } from '../services/settingsService.js';
 import { generateUniqueCode } from '../utils/codes.js';
 import { buildCsvWithBom } from '../utils/csv.js';
+import { syncStaleExamSubmissions } from '../services/submissionEngine.js';
 
 const router = express.Router();
 
@@ -656,6 +657,7 @@ router.get(
   authorize('TEACHER', 'ADMIN'),
   asyncHandler(async (req, res) => {
     const exam = await assertExamOwnerOrAdmin(req.params.id, req.user);
+    await syncStaleExamSubmissions(exam.id);
 
     const search = (req.query.search || '').trim().toLowerCase();
     const status = req.query.status;
@@ -732,6 +734,7 @@ router.get(
   authorize('TEACHER', 'ADMIN'),
   asyncHandler(async (req, res) => {
     const exam = await assertExamOwnerOrAdmin(req.params.id, req.user);
+    await syncStaleExamSubmissions(exam.id);
 
     const submissions = await prisma.submission.findMany({
       where: { examId: exam.id },
