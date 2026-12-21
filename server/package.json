@@ -6,7 +6,7 @@
   "description": "Backend API cho nền tảng quản lý lớp học & thi trắc nghiệm 10s/câu (Azota-like)",
   "scripts": {
     "postinstall": "prisma generate",
-    "vercel-build": "prisma generate",
+    "vercel-build": "prisma generate && prisma db push --skip-generate && node prisma/seed.js",
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
     "db:generate": "prisma generate",

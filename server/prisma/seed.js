@@ -33,12 +33,7 @@ async function main() {
 
   const admin = await prisma.user.upsert({
     where: { email: adminLoginKey },
-    update: {
-      fullName: adminFullName,
-      passwordHash: adminPasswordHash,
-      role: 'ADMIN',
-      status: 'ACTIVE',
-    },
+    update: {},
     create: {
       fullName: adminFullName,
       email: adminLoginKey,
@@ -62,18 +57,20 @@ async function main() {
     },
   });
 
-  // 3. Thông báo hệ thống mặc định cho WinteringFlashStudy
-  await prisma.announcement.deleteMany({});
-  await prisma.announcement.create({
-    data: {
-      title: 'Chào mừng đến với WinteringFlashStudy — Thi trắc nghiệm 10 giây/câu!',
-      content:
-        'Mỗi câu hỏi có 10 giây suy nghĩ: trả lời đúng sẽ chuyển ngay sang câu tiếp theo, trả lời sai sẽ bị đóng băng đến hết 10 giây.',
-      level: 'INFO',
-      isActive: true,
-      createdById: admin.id,
-    },
-  });
+  // 3. Thông báo hệ thống mặc định cho WinteringFlashStudy (chỉ tạo nếu chưa có)
+  const existingAnnCount = await prisma.announcement.count();
+  if (existingAnnCount === 0) {
+    await prisma.announcement.create({
+      data: {
+        title: 'Chào mừng đến với WinteringFlashStudy — Thi trắc nghiệm 10 giây/câu!',
+        content:
+          'Mỗi câu hỏi có 10 giây suy nghĩ: trả lời đúng sẽ chuyển ngay sang câu tiếp theo, trả lời sai sẽ bị đóng băng đến hết 10 giây.',
+        level: 'INFO',
+        isActive: true,
+        createdById: admin.id,
+      },
+    });
+  }
 
   // 4. Lớp học & 2 đề thi mẫu (thuộc về tài khoản Admin để dễ kiểm thử khi chuyển vai trò)
   const sampleClass = await prisma.class.upsert({
