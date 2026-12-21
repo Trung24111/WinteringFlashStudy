@@ -243,6 +243,11 @@ export function buildActiveSubmissionPayload(submission, now = new Date()) {
         selectedOption: ans?.selectedOption
           ? mapOriginalToDisplay(ans.selectedOption, optionOrder)
           : null,
+        // Chỉ tiết lộ đáp án đúng & lời giải SAU KHI đã chọn sai và đang bị đóng băng chờ hết 10s
+        correctOption: submission.isCurrentLocked
+          ? mapOriginalToDisplay(q.correctOption, optionOrder)
+          : null,
+        explanation: submission.isCurrentLocked ? q.explanation || null : null,
       };
     }
   }
@@ -482,11 +487,13 @@ export async function handleSubmitAnswer({ submissionId, studentId, selectedOpti
   const refreshed = await loadSubmissionFull(submissionId);
   const state = buildActiveSubmissionPayload(refreshed, now);
 
-  // TUYỆT ĐỐI không tiết lộ đáp án đúng
+  // Đóng băng chờ hết 10s và trả về đáp án đúng để học sinh xem ngay
   return {
     isCorrect: false,
     isFrozen: true,
     lockedUntil: frozenUntil.toISOString(),
+    correctOption: mapOriginalToDisplay(question.correctOption, currentItem.optionOrder),
+    explanation: question.explanation || null,
     isFinished: false,
     serverTime: now.toISOString(),
     state,

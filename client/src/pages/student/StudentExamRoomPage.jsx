@@ -318,10 +318,15 @@ export default function StudentExamRoomPage() {
                     </div>
                     <div>
                       <p className="font-bold text-sm flex items-center gap-1.5">
-                        <Snowflake className="w-4 h-4" /> Sai rồi! Đang đóng băng chờ hết giờ câu hiện tại...
+                        <Snowflake className="w-4 h-4" /> Sai rồi!{' '}
+                        {currentQuestion.correctOption && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-500 text-white text-xs font-extrabold">
+                            Đáp án đúng: {currentQuestion.correctOption}
+                          </span>
+                        )}
                       </p>
-                      <p className="text-xs text-red-100">
-                        Không thể đổi đáp án. Tự động chuyển câu khi đồng hồ về 0s.
+                      <p className="text-xs text-red-100 mt-0.5">
+                        Đang đóng băng chờ hết giờ câu hiện tại — tự động chuyển câu khi đồng hồ về 0s.
                       </p>
                     </div>
                   </div>
@@ -350,34 +355,57 @@ export default function StudentExamRoomPage() {
               <div className="grid gap-3">
                 {currentQuestion.options.map((opt) => {
                   const isPicked = currentQuestion.selectedOption === opt.key;
+                  const isCorrectReveal = isLocked && currentQuestion.correctOption === opt.key;
                   return (
                     <button
                       key={opt.key}
                       type="button"
                       disabled={isLocked || answering || flashCorrect}
                       onClick={() => handleSelectOption(opt.key)}
-                      className={`w-full text-left rounded-xl border-2 px-4 py-3.5 flex items-center gap-3.5 transition-all ${
+                      className={`w-full text-left rounded-xl border-2 px-4 py-3.5 flex items-center justify-between gap-3.5 transition-all ${
                         isLocked
-                          ? isPicked
-                            ? 'border-red-500 bg-red-50 text-red-900 cursor-not-allowed'
-                            : 'border-slate-200 bg-slate-100/70 text-slate-400 cursor-not-allowed opacity-70'
+                          ? isCorrectReveal
+                            ? 'border-emerald-500 bg-emerald-50 text-emerald-900 cursor-not-allowed shadow-xs'
+                            : isPicked
+                              ? 'border-red-500 bg-red-50 text-red-900 cursor-not-allowed'
+                              : 'border-slate-200 bg-slate-100/70 text-slate-400 cursor-not-allowed opacity-70'
                           : 'border-slate-200 bg-white hover:border-[#2563EB] hover:bg-blue-50/60 active:scale-[0.99] cursor-pointer'
                       }`}
                     >
-                      <span
-                        className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 ${
-                          isLocked && isPicked
-                            ? 'bg-red-600 text-white'
-                            : 'bg-slate-100 text-slate-800'
-                        }`}
-                      >
-                        {opt.key}
-                      </span>
-                      <span className="text-sm sm:text-base font-medium">{opt.text}</span>
+                      <div className="flex items-center gap-3.5">
+                        <span
+                          className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 ${
+                            isCorrectReveal
+                              ? 'bg-emerald-600 text-white'
+                              : isLocked && isPicked
+                                ? 'bg-red-600 text-white'
+                                : 'bg-slate-100 text-slate-800'
+                          }`}
+                        >
+                          {opt.key}
+                        </span>
+                        <span className="text-sm sm:text-base font-medium">{opt.text}</span>
+                      </div>
+                      {isCorrectReveal && (
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-600 text-white shrink-0">
+                          ✓ Đáp án đúng
+                        </span>
+                      )}
+                      {isLocked && isPicked && !isCorrectReveal && (
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-red-600 text-white shrink-0">
+                          Bạn chọn
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
+
+              {isLocked && currentQuestion.explanation && (
+                <div className="mt-4 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs sm:text-sm text-emerald-900">
+                  <strong>Lời giải:</strong> {currentQuestion.explanation}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -427,13 +455,21 @@ export default function StudentExamRoomPage() {
                 Chọn đáp án cho {currentQuestion.content}
               </p>
               {isLocked && (
-                <div className="rounded-xl bg-red-600 text-white px-3 py-2 text-xs font-semibold flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 shrink-0" /> Sai rồi! Đang đóng băng đến hết giờ...
+                <div className="rounded-xl bg-red-600 text-white px-3 py-2 text-xs font-semibold flex items-center justify-between gap-1.5">
+                  <span className="flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 shrink-0" /> Sai rồi! Chờ hết giờ...
+                  </span>
+                  {currentQuestion.correctOption && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-500 text-white font-bold">
+                      Đúng: {currentQuestion.correctOption}
+                    </span>
+                  )}
                 </div>
               )}
               <div className="grid grid-cols-4 gap-2">
                 {['A', 'B', 'C', 'D'].map((opt) => {
                   const isPicked = currentQuestion.selectedOption === opt;
+                  const isCorrectReveal = isLocked && currentQuestion.correctOption === opt;
                   return (
                     <button
                       key={opt}
@@ -442,9 +478,11 @@ export default function StudentExamRoomPage() {
                       onClick={() => handleSelectOption(opt)}
                       className={`h-12 rounded-xl border-2 font-bold text-base transition-all ${
                         isLocked
-                          ? isPicked
-                            ? 'border-red-600 bg-red-600 text-white cursor-not-allowed'
-                            : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                          ? isCorrectReveal
+                            ? 'border-emerald-600 bg-emerald-600 text-white cursor-not-allowed'
+                            : isPicked
+                              ? 'border-red-600 bg-red-600 text-white cursor-not-allowed'
+                              : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
                           : 'border-slate-200 hover:border-blue-600 hover:bg-blue-50 text-slate-800'
                       }`}
                     >
