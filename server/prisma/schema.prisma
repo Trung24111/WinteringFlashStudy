@@ -133,6 +133,7 @@ model Exam {
   teacherId          String
   classId            String?
   perQuestionSeconds Int            @default(10)
+  questionLimit      Int?
   freezeOnWrong      Boolean        @default(true)
   openAt             DateTime?
   closeAt            DateTime?

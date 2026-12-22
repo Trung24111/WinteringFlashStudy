@@ -42,6 +42,7 @@ const createExamSchema = z.object({
   classId: z.string().trim().nullable().optional(),
   classIds: z.array(z.string().trim().min(1)).optional(),
   perQuestionSeconds: z.number().int().min(3).max(300).optional(),
+  questionLimit: z.number().int().min(1).max(1000).nullable().optional(),
   freezeOnWrong: z.boolean().default(true),
   openAt: z.string().datetime().nullable().optional(),
   closeAt: z.string().datetime().nullable().optional(),
@@ -193,6 +194,7 @@ router.get(
         examCode: exam.examCode,
         mode: exam.mode,
         perQuestionSeconds: exam.perQuestionSeconds,
+        questionLimit: exam.questionLimit,
         freezeOnWrong: exam.freezeOnWrong,
         openAt: exam.openAt,
         closeAt: exam.closeAt,
@@ -353,6 +355,7 @@ router.post(
               }
             : undefined,
         perQuestionSeconds: data.perQuestionSeconds ?? settings.defaultPerQuestionSeconds ?? 10,
+        questionLimit: data.questionLimit ?? null,
         freezeOnWrong: data.freezeOnWrong,
         openAt: data.openAt ? new Date(data.openAt) : null,
         closeAt: data.closeAt ? new Date(data.closeAt) : null,
@@ -463,6 +466,7 @@ router.patch(
       }
     }
     if (data.perQuestionSeconds !== undefined) updatePayload.perQuestionSeconds = data.perQuestionSeconds;
+    if (data.questionLimit !== undefined) updatePayload.questionLimit = data.questionLimit;
     if (data.freezeOnWrong !== undefined) updatePayload.freezeOnWrong = data.freezeOnWrong;
     if (data.openAt !== undefined) updatePayload.openAt = data.openAt ? new Date(data.openAt) : null;
     if (data.closeAt !== undefined) updatePayload.closeAt = data.closeAt ? new Date(data.closeAt) : null;
@@ -712,6 +716,7 @@ router.get(
         examCode: exam.examCode,
         mode: exam.mode,
         perQuestionSeconds: exam.perQuestionSeconds,
+        questionLimit: exam.questionLimit,
         freezeOnWrong: exam.freezeOnWrong,
         status: exam.status,
       },

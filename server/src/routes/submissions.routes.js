@@ -18,6 +18,7 @@ const router = express.Router();
 
 const startExamSchema = z.object({
   password: z.string().optional(),
+  questionCount: z.number().int().min(1).max(1000).nullable().optional(),
 });
 
 const answerSchema = z.object({
@@ -35,7 +36,7 @@ router.post(
   authenticate,
   authorize('STUDENT'),
   asyncHandler(async (req, res) => {
-    const { password } = startExamSchema.parse(req.body || {});
+    const { password, questionCount } = startExamSchema.parse(req.body || {});
     const exam = await prisma.exam.findUnique({
       where: { id: req.params.id },
       include: {
@@ -97,11 +98,22 @@ router.post(
       throw new AppError(403, `Bạn đã hết số lượt làm bài cho phép (${exam.maxAttempts} lượt).`);
     }
 
+    // Xác định số câu bốc cho lượt thi:
+    // - Nếu giáo viên cài cứng exam.questionLimit -> luôn dùng số câu giáo viên quy định
+    // - Nếu giáo viên để trống -> cho phép học sinh chọn số câu muốn bốc (mặc định tất cả)
+    const effectiveLimit =
+      exam.questionLimit && exam.questionLimit > 0
+        ? Math.min(exam.questionLimit, exam.questions.length)
+        : questionCount && questionCount > 0
+          ? Math.min(questionCount, exam.questions.length)
+          : null;
+
     // Khởi tạo thứ tự câu hỏi & đáp án cố định trong questionOrderJson để F5 không bị đảo lại
     const order = buildQuestionOrder(exam.questions, {
       shuffleQuestions: exam.shuffleQuestions,
       shuffleOptions: exam.shuffleOptions,
       mode: exam.mode,
+      questionLimit: effectiveLimit,
     });
 
     const perQMs = (exam.perQuestionSeconds || 10) * 1000;

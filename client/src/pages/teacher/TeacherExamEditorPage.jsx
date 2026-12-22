@@ -53,6 +53,7 @@ export default function TeacherExamEditorPage() {
     mode: 'STANDARD',
     classIds: initialClassId ? [initialClassId] : [],
     perQuestionSeconds: publicConfig.defaultPerQuestionSeconds || 10,
+    questionLimit: '',
     freezeOnWrong: true,
     maxAttempts: '',
     password: '',
@@ -101,6 +102,7 @@ export default function TeacherExamEditorPage() {
             mode: e.mode,
             classIds: assignedIds,
             perQuestionSeconds: e.perQuestionSeconds,
+            questionLimit: e.questionLimit ?? '',
             freezeOnWrong: e.freezeOnWrong,
             maxAttempts: e.maxAttempts ?? '',
             password: '',
@@ -270,6 +272,7 @@ export default function TeacherExamEditorPage() {
         classIds: meta.classIds,
         classId: meta.classIds[0] || null,
         perQuestionSeconds: Number(meta.perQuestionSeconds) || 10,
+        questionLimit: meta.questionLimit ? Number(meta.questionLimit) : null,
         freezeOnWrong: Boolean(meta.freezeOnWrong),
         maxAttempts: meta.maxAttempts ? Number(meta.maxAttempts) : null,
         password: meta.clearPassword ? null : meta.password.trim() || null,
@@ -470,7 +473,7 @@ export default function TeacherExamEditorPage() {
           </div>
         </div>
 
-        <div className="grid sm:grid-cols-4 gap-4">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <div>
             <label className="block text-sm font-medium text-blue-800 mb-1">
               Thời gian mỗi câu (giây) *
@@ -484,6 +487,23 @@ export default function TeacherExamEditorPage() {
               onChange={(e) => setMeta((m) => ({ ...m, perQuestionSeconds: e.target.value }))}
               className="w-full rounded-xl border-2 border-blue-200 bg-blue-50/40 px-3 py-2 text-sm font-bold text-blue-900"
             />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-indigo-800 mb-1">
+              Số câu bốc mỗi lượt thi
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={Math.max(1, questions.length)}
+              placeholder={`Tất cả (${questions.length} câu)`}
+              value={meta.questionLimit}
+              onChange={(e) => setMeta((m) => ({ ...m, questionLimit: e.target.value }))}
+              className="w-full rounded-xl border border-indigo-200 bg-indigo-50/30 px-3 py-2 text-sm font-semibold text-indigo-900"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              Để trống: học sinh được tự chọn số câu muốn bốc.
+            </p>
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Giới hạn lượt làm</label>
@@ -747,17 +767,41 @@ export default function TeacherExamEditorPage() {
       ) : (
         /* PREVIEW & CHỈNH SỬA CÂU HỎI (Dùng chung cho Chế độ 1 & Chế độ 3) */
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-bold text-slate-900">
               Danh sách câu hỏi ({questions.length} câu)
             </h2>
-            <button
-              type="button"
-              onClick={() => setQuestions((prev) => [...prev, createEmptyQuestion(prev.length)])}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-xs font-semibold"
-            >
-              <Plus className="w-4 h-4" /> Thêm câu hỏi
-            </button>
+            <div className="flex items-center gap-2">
+              {questions.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const input = window.prompt(
+                      `Nhập số câu muốn bốc ngẫu nhiên để giữ lại trong đề (từ 1 đến ${questions.length - 1}):`,
+                      String(Math.min(40, questions.length - 1))
+                    );
+                    const n = Number(input);
+                    if (!Number.isInteger(n) || n < 1 || n >= questions.length) return;
+                    const pool = [...questions];
+                    for (let i = pool.length - 1; i > 0; i--) {
+                      const j = Math.floor(Math.random() * (i + 1));
+                      [pool[i], pool[j]] = [pool[j], pool[i]];
+                    }
+                    setQuestions(pool.slice(0, n));
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 px-3.5 py-2 text-xs font-semibold"
+                >
+                  <Sparkles className="w-3.5 h-3.5" /> Bốc ngẫu nhiên giữ lại N câu
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setQuestions((prev) => [...prev, createEmptyQuestion(prev.length)])}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-xs font-semibold"
+              >
+                <Plus className="w-4 h-4" /> Thêm câu hỏi
+              </button>
+            </div>
           </div>
 
           {questions.map((q, idx) => (

@@ -103,6 +103,11 @@ export default function TeacherExamsPage() {
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-700">
                         <Clock className="w-3 h-3" /> {exam.perQuestionSeconds}s/câu
                       </span>
+                      {exam.questionLimit && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">
+                          Bốc {exam.questionLimit}/{exam._count.questions} câu
+                        </span>
+                      )}
                       {exam.antiCheatEnabled && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-700">
                           <ShieldAlert className="w-3 h-3" /> Chống gian lận

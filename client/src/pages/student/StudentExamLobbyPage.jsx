@@ -18,6 +18,7 @@ export default function StudentExamLobbyPage() {
 
   const [exam, setExam] = useState(null);
   const [password, setPassword] = useState('');
+  const [selectedCount, setSelectedCount] = useState('');
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
@@ -27,7 +28,15 @@ export default function StudentExamLobbyPage() {
     setError('');
     api
       .get(`/exams/lookup/${examCode}`)
-      .then((res) => setExam(res.data.exam))
+      .then((res) => {
+        const loaded = res.data.exam;
+        setExam(loaded);
+        if (loaded.questionLimit) {
+          setSelectedCount(String(Math.min(loaded.questionLimit, loaded.totalQuestions)));
+        } else {
+          setSelectedCount(String(loaded.totalQuestions));
+        }
+      })
       .catch((err) => setError(getErrorMessage(err)))
       .finally(() => setLoading(false));
   }, [examCode]);
@@ -38,8 +47,13 @@ export default function StudentExamLobbyPage() {
     setError('');
     setStarting(true);
     try {
+      const parsedCount =
+        !exam.questionLimit && selectedCount
+          ? Math.min(exam.totalQuestions, Math.max(1, Number(selectedCount) || exam.totalQuestions))
+          : undefined;
       const res = await api.post(`/exams/${exam.id}/start`, {
         password: password || undefined,
+        questionCount: parsedCount,
       });
       navigate(`/app/submissions/${res.data.submission.id}/room`, { replace: true });
     } catch (err) {
@@ -86,8 +100,12 @@ export default function StudentExamLobbyPage() {
           {/* Thông số đề thi */}
           <div className="grid grid-cols-3 gap-3 text-center">
             <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
-              <p className="text-xs text-slate-500">Số câu hỏi</p>
-              <p className="text-lg font-bold text-slate-900">{exam.totalQuestions} câu</p>
+              <p className="text-xs text-slate-500">Số câu làm bài</p>
+              <p className="text-lg font-bold text-slate-900">
+                {exam.questionLimit
+                  ? `${Math.min(exam.questionLimit, exam.totalQuestions)} / ${exam.totalQuestions} câu`
+                  : `${exam.totalQuestions} câu`}
+              </p>
             </div>
             <div className="rounded-xl bg-blue-50 border border-blue-100 p-3">
               <p className="text-xs text-blue-700">Thời gian / câu</p>
@@ -148,6 +166,64 @@ export default function StudentExamLobbyPage() {
           )}
 
           <form onSubmit={handleStart} className="space-y-4">
+            {/* Bốc ngẫu nhiên theo số câu đã chọn (nếu giáo viên không khóa cứng questionLimit) */}
+            {!exam.questionLimit && !exam.activeSubmissionId && exam.totalQuestions > 1 && (
+              <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-sm font-bold text-indigo-900">
+                    Bốc ngẫu nhiên theo số câu để tạo bài thi
+                  </label>
+                  <span className="text-xs font-semibold text-indigo-700">
+                    Ngân hàng: {exam.totalQuestions} câu
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {[10, 20, 30, 40, 50, 100]
+                    .filter((n) => n < exam.totalQuestions)
+                    .map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setSelectedCount(String(preset))}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                          Number(selectedCount) === preset
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-400'
+                        }`}
+                      >
+                        {preset} câu
+                      </button>
+                    ))}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCount(String(exam.totalQuestions))}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                      Number(selectedCount) === exam.totalQuestions
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-400'
+                    }`}
+                  >
+                    Tất cả ({exam.totalQuestions} câu)
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-slate-600">Hoặc nhập số câu tùy chọn:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={exam.totalQuestions}
+                    required
+                    value={selectedCount}
+                    onChange={(e) => setSelectedCount(e.target.value)}
+                    className="w-24 rounded-xl border border-indigo-300 bg-white px-3 py-1.5 text-sm font-bold text-indigo-900 text-center"
+                  />
+                  <span className="text-xs text-slate-500">/ {exam.totalQuestions} câu</span>
+                </div>
+              </div>
+            )}
+
             {exam.hasPassword && !exam.activeSubmissionId && (
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-1.5">
