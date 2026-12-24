@@ -315,6 +315,7 @@ export function buildActiveSubmissionPayload(submission, now = new Date()) {
       mode: submission.exam.mode,
       perQuestionSeconds: submission.exam.perQuestionSeconds,
       freezeOnWrong: submission.exam.freezeOnWrong,
+      freezeSeconds: submission.exam.freezeSeconds,
       antiCheatEnabled: submission.exam.antiCheatEnabled,
       showResultMode: submission.exam.showResultMode,
       hasPdf: Boolean(submission.exam.pdfStorageKey),
@@ -486,8 +487,14 @@ export async function handleSubmitAnswer({ submissionId, studentId, selectedOpti
     };
   }
 
-  // TRƯỜNG HỢP 2: TRẢ LỜI SAI & freezeOnWrong = true -> ĐÓNG BĂNG ĐẾN HẾT 10S
-  const frozenUntil = new Date(Math.max(now.getTime(), expiresMs));
+  // TRƯỜNG HỢP 2: TRẢ LỜI SAI & freezeOnWrong = true -> ĐÓNG BĂNG THEO SỐ GIÂY GIÁO VIÊN CÀI (HOẶC ĐẾN HẾT GIỜ CÂU ĐÓ)
+  const customFreezeMs =
+    submission.exam.freezeSeconds && submission.exam.freezeSeconds > 0
+      ? submission.exam.freezeSeconds * 1000
+      : null;
+  const frozenUntil = customFreezeMs
+    ? new Date(now.getTime() + customFreezeMs)
+    : new Date(Math.max(now.getTime(), expiresMs));
   const wrongAnswerData = {
     submissionId: submission.id,
     questionId: question.id,
@@ -507,6 +514,7 @@ export async function handleSubmitAnswer({ submissionId, studentId, selectedOpti
   const lockUpdateData = {
     isCurrentLocked: true,
     lockedUntil: frozenUntil,
+    questionExpiresAt: frozenUntil,
     correctCount: stats.correctCount,
     wrongCount: stats.wrongCount,
     unansweredCount: stats.unansweredCount,

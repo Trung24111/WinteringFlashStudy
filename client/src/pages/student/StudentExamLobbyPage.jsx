@@ -137,7 +137,9 @@ export default function StudentExamLobbyPage() {
                 <span>
                   <strong className="text-red-700">Trả lời SAI:</strong>{' '}
                   {exam.freezeOnWrong
-                    ? `Hiển thị ngay đáp án đúng để bạn ghi nhớ, nhưng vẫn bị đóng băng đến hết ${exam.perQuestionSeconds} giây của câu đó (không được chọn lại).`
+                    ? exam.freezeSeconds
+                      ? `Hiển thị ngay đáp án đúng để bạn ghi nhớ và đóng băng đúng ${exam.freezeSeconds} giây trước khi chuyển câu (không được chọn lại).`
+                      : `Hiển thị ngay đáp án đúng để bạn ghi nhớ, nhưng vẫn bị đóng băng đến hết ${exam.perQuestionSeconds} giây của câu đó (không được chọn lại).`
                     : 'Ghi nhận sai và chuyển ngay câu tiếp theo.'}
                 </span>
               </li>

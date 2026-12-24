@@ -55,6 +55,7 @@ export default function TeacherExamEditorPage() {
     perQuestionSeconds: publicConfig.defaultPerQuestionSeconds || 10,
     questionLimit: '',
     freezeOnWrong: true,
+    freezeSeconds: '',
     maxAttempts: '',
     password: '',
     hasPassword: false,
@@ -104,6 +105,7 @@ export default function TeacherExamEditorPage() {
             perQuestionSeconds: e.perQuestionSeconds,
             questionLimit: e.questionLimit ?? '',
             freezeOnWrong: e.freezeOnWrong,
+            freezeSeconds: e.freezeSeconds ?? '',
             maxAttempts: e.maxAttempts ?? '',
             password: '',
             hasPassword: Boolean(e.hasPassword),
@@ -274,6 +276,7 @@ export default function TeacherExamEditorPage() {
         perQuestionSeconds: Number(meta.perQuestionSeconds) || 10,
         questionLimit: meta.questionLimit ? Number(meta.questionLimit) : null,
         freezeOnWrong: Boolean(meta.freezeOnWrong),
+        freezeSeconds: meta.freezeOnWrong && meta.freezeSeconds ? Number(meta.freezeSeconds) : null,
         maxAttempts: meta.maxAttempts ? Number(meta.maxAttempts) : null,
         password: meta.clearPassword ? null : meta.password.trim() || null,
         clearPassword: Boolean(meta.clearPassword),
@@ -572,7 +575,7 @@ export default function TeacherExamEditorPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-5 pt-2">
+        <div className="flex flex-wrap items-center gap-5 pt-2">
           <label className="inline-flex items-center gap-2 text-sm font-medium text-red-700 cursor-pointer">
             <input
               type="checkbox"
@@ -580,8 +583,28 @@ export default function TeacherExamEditorPage() {
               onChange={(e) => setMeta((m) => ({ ...m, freezeOnWrong: e.target.checked }))}
               className="w-4 h-4 rounded"
             />
-            <span>Đóng băng khi trả lời sai đến hết giờ câu đó</span>
+            <span>Đóng băng khi trả lời sai</span>
           </label>
+
+          {meta.freezeOnWrong && (
+            <div className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50/50 px-3 py-1.5">
+              <label className="text-xs font-semibold text-red-800 whitespace-nowrap">
+                Số giây đóng băng:
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={120}
+                placeholder="Hết giờ câu"
+                value={meta.freezeSeconds}
+                onChange={(e) => setMeta((m) => ({ ...m, freezeSeconds: e.target.value }))}
+                className="w-28 rounded-lg border border-red-300 bg-white px-2.5 py-1 text-xs font-bold text-red-900"
+              />
+              <span className="text-[11px] text-slate-500 hidden sm:inline">
+                (để trống = chờ hết giờ câu đó)
+              </span>
+            </div>
+          )}
 
           <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
             <input

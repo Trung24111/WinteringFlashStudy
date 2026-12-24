@@ -44,6 +44,7 @@ const createExamSchema = z.object({
   perQuestionSeconds: z.number().int().min(3).max(300).optional(),
   questionLimit: z.number().int().min(1).max(1000).nullable().optional(),
   freezeOnWrong: z.boolean().default(true),
+  freezeSeconds: z.number().int().min(1).max(120).nullable().optional(),
   openAt: z.string().datetime().nullable().optional(),
   closeAt: z.string().datetime().nullable().optional(),
   maxAttempts: z.number().int().min(1).max(100).nullable().optional(),
@@ -196,6 +197,7 @@ router.get(
         perQuestionSeconds: exam.perQuestionSeconds,
         questionLimit: exam.questionLimit,
         freezeOnWrong: exam.freezeOnWrong,
+        freezeSeconds: exam.freezeSeconds,
         openAt: exam.openAt,
         closeAt: exam.closeAt,
         maxAttempts: exam.maxAttempts,
@@ -357,6 +359,7 @@ router.post(
         perQuestionSeconds: data.perQuestionSeconds ?? settings.defaultPerQuestionSeconds ?? 10,
         questionLimit: data.questionLimit ?? null,
         freezeOnWrong: data.freezeOnWrong,
+        freezeSeconds: data.freezeOnWrong ? (data.freezeSeconds ?? null) : null,
         openAt: data.openAt ? new Date(data.openAt) : null,
         closeAt: data.closeAt ? new Date(data.closeAt) : null,
         maxAttempts: data.maxAttempts ?? null,
@@ -468,6 +471,7 @@ router.patch(
     if (data.perQuestionSeconds !== undefined) updatePayload.perQuestionSeconds = data.perQuestionSeconds;
     if (data.questionLimit !== undefined) updatePayload.questionLimit = data.questionLimit;
     if (data.freezeOnWrong !== undefined) updatePayload.freezeOnWrong = data.freezeOnWrong;
+    if (data.freezeSeconds !== undefined) updatePayload.freezeSeconds = data.freezeSeconds;
     if (data.openAt !== undefined) updatePayload.openAt = data.openAt ? new Date(data.openAt) : null;
     if (data.closeAt !== undefined) updatePayload.closeAt = data.closeAt ? new Date(data.closeAt) : null;
     if (data.maxAttempts !== undefined) updatePayload.maxAttempts = data.maxAttempts;
@@ -718,6 +722,7 @@ router.get(
         perQuestionSeconds: exam.perQuestionSeconds,
         questionLimit: exam.questionLimit,
         freezeOnWrong: exam.freezeOnWrong,
+        freezeSeconds: exam.freezeSeconds,
         status: exam.status,
       },
       summary: {

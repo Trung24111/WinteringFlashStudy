@@ -108,6 +108,11 @@ export default function TeacherExamsPage() {
                           Bốc {exam.questionLimit}/{exam._count.questions} câu
                         </span>
                       )}
+                      {exam.freezeOnWrong && exam.freezeSeconds && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-red-50 text-red-700">
+                          Đóng băng {exam.freezeSeconds}s
+                        </span>
+                      )}
                       {exam.antiCheatEnabled && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-700">
                           <ShieldAlert className="w-3 h-3" /> Chống gian lận

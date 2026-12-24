@@ -244,9 +244,10 @@ export default function StudentExamRoomPage() {
 
   const { exam, submission, currentQuestion, progressGrid } = state;
   const totalSec = exam.perQuestionSeconds || 10;
-  const secondsLeft = remainingMs / 1000;
-  const progressPct = Math.min(100, Math.max(0, (secondsLeft / totalSec) * 100));
   const isLocked = currentQuestion.isLocked;
+  const barTotalSec = isLocked && exam.freezeSeconds ? exam.freezeSeconds : totalSec;
+  const secondsLeft = remainingMs / 1000;
+  const progressPct = Math.min(100, Math.max(0, (secondsLeft / barTotalSec) * 100));
   const isUrgent = secondsLeft <= 3;
   const isWarn = secondsLeft > 3 && secondsLeft <= 6;
 

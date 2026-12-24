@@ -135,6 +135,7 @@ model Exam {
   perQuestionSeconds Int            @default(10)
   questionLimit      Int?
   freezeOnWrong      Boolean        @default(true)
+  freezeSeconds      Int?
   openAt             DateTime?
   closeAt            DateTime?
   maxAttempts        Int?
