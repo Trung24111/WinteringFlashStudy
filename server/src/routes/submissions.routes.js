@@ -68,6 +68,16 @@ router.post(
     const existingSubs = await prisma.submission.findMany({
       where: { examId: exam.id, studentId: req.user.id },
       orderBy: { attemptNumber: 'desc' },
+      include: {
+        answers: {
+          select: {
+            questionId: true,
+            isCorrect: true,
+            isTimedOut: true,
+            selectedOption: true,
+          },
+        },
+      },
     });
 
     const activeSub = existingSubs.find((s) => s.status === 'IN_PROGRESS');
@@ -108,12 +118,48 @@ router.post(
           ? Math.min(questionCount, exam.questions.length)
           : null;
 
+    // Phân tích lịch sử các lần làm trước của học sinh để ưu tiên đưa câu SAI & CHƯA LÀM vào lượt thi mới
+    // Duyệt từ cũ -> mới để trạng thái gần nhất của mỗi câu quyết định xem học sinh đã sửa đúng hay vẫn còn sai
+    const completedSubsChrono = [...existingSubs]
+      .filter((s) => s.status !== 'IN_PROGRESS')
+      .reverse();
+
+    let adaptivePriority = null;
+    if (completedSubsChrono.length > 0) {
+      const latestOutcomeByQuestionId = new Map(); // 'CORRECT' | 'WRONG_OR_TIMEOUT'
+      for (const sub of completedSubsChrono) {
+        for (const ans of sub.answers || []) {
+          if (ans.isCorrect === true) {
+            latestOutcomeByQuestionId.set(ans.questionId, 'CORRECT');
+          } else {
+            // Sai (đóng băng) hoặc hết giờ chưa chọn -> đưa vào nhóm cần ôn lại
+            latestOutcomeByQuestionId.set(ans.questionId, 'WRONG_OR_TIMEOUT');
+          }
+        }
+      }
+
+      const wrongOrTimedOutIds = new Set();
+      const unseenIds = new Set();
+
+      for (const q of exam.questions) {
+        const outcome = latestOutcomeByQuestionId.get(q.id);
+        if (!outcome) {
+          unseenIds.add(q.id);
+        } else if (outcome === 'WRONG_OR_TIMEOUT') {
+          wrongOrTimedOutIds.add(q.id);
+        }
+      }
+
+      adaptivePriority = { wrongOrTimedOutIds, unseenIds };
+    }
+
     // Khởi tạo thứ tự câu hỏi & đáp án cố định trong questionOrderJson để F5 không bị đảo lại
     const order = buildQuestionOrder(exam.questions, {
       shuffleQuestions: exam.shuffleQuestions,
       shuffleOptions: exam.shuffleOptions,
       mode: exam.mode,
       questionLimit: effectiveLimit,
+      adaptivePriority,
     });
 
     const perQMs = (exam.perQuestionSeconds || 10) * 1000;

@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Info, X } from 'lucide-react';
 import { api } from '../../api/axios';
 
-const POLL_INTERVAL_MS = 8000; // Tự động kiểm tra thông báo mới mỗi 8 giây (không cần F5)
+const POLL_INTERVAL_MS = 5000; // Tự động kiểm tra thông báo mới mỗi 5 giây (không cần F5)
 
 export default function AnnouncementBanner({ floatingOnly = false }) {
   const [announcements, setAnnouncements] = useState([]);
   const [dismissedIds, setDismissedIds] = useState([]);
   const [liveWarningToast, setLiveWarningToast] = useState(null);
+  const dismissedToastIdsRef = useRef(new Set());
   const knownIdsRef = useRef(new Set());
   const initializedRef = useRef(false);
 
@@ -17,10 +18,16 @@ export default function AnnouncementBanner({ floatingOnly = false }) {
       const incoming = res.data.announcements || [];
       setAnnouncements(incoming);
 
-      // Phát hiện thông báo WARNING mới vừa được Admin phát hành để bật pop-up tức thì (không cần F5)
-      if (initializedRef.current) {
-        const newlyPublishedWarn = incoming.find(
-          (item) => item.level === 'WARNING' && !knownIdsRef.current.has(item.id)
+      const activeWarnings = incoming.filter((item) => item.level === 'WARNING');
+
+      if (floatingOnly) {
+        // Trong phòng thi: luôn hiện thông báo WARNING đang bật (kể cả đã phát hành trước khi vào thi hoặc vừa phát hành mới)
+        const nextWarn = activeWarnings.find((item) => !dismissedToastIdsRef.current.has(item.id));
+        setLiveWarningToast(nextWarn || null);
+      } else if (initializedRef.current) {
+        // Ngoài phòng thi: bật popup nổi ngay lập tức khi Admin vừa phát hành thông báo WARNING mới
+        const newlyPublishedWarn = activeWarnings.find(
+          (item) => !knownIdsRef.current.has(item.id) && !dismissedToastIdsRef.current.has(item.id)
         );
         if (newlyPublishedWarn) {
           setLiveWarningToast(newlyPublishedWarn);
@@ -32,7 +39,7 @@ export default function AnnouncementBanner({ floatingOnly = false }) {
     } catch {
       // Bỏ qua lỗi mạng thoáng qua khi poll nền
     }
-  }, []);
+  }, [floatingOnly]);
 
   useEffect(() => {
     fetchAnnouncements();
@@ -81,7 +88,10 @@ export default function AnnouncementBanner({ floatingOnly = false }) {
             </div>
             <button
               type="button"
-              onClick={() => setLiveWarningToast(null)}
+              onClick={() => {
+                dismissedToastIdsRef.current.add(liveWarningToast.id);
+                setLiveWarningToast(null);
+              }}
               className="p-1 rounded-lg hover:bg-black/10 shrink-0"
               aria-label="Đóng cảnh báo"
             >
