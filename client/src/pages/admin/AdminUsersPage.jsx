@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Plus, Search, Lock, Unlock, KeyRound, Trash2, Edit2 } from 'lucide-react';
+import { Plus, Search, Lock, Unlock, KeyRound, Trash2, Edit2, Ban } from 'lucide-react';
 import { api, getErrorMessage } from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
 import Modal from '../../components/common/Modal';
@@ -26,6 +26,10 @@ export default function AdminUsersPage() {
   // Edit modal
   const [editUser, setEditUser] = useState(null);
   const [editForm, setEditForm] = useState({ fullName: '', email: '', role: 'STUDENT' });
+
+  // Ban IP & Device modal
+  const [banUser, setBanUser] = useState(null);
+  const [banForm, setBanForm] = useState({ reason: '', banIp: true, banDevice: true, deleteUser: true });
 
   const fetchUsers = useCallback(async () => {
     setLoading(true);
@@ -107,6 +111,25 @@ export default function AdminUsersPage() {
     }
   };
 
+  const handleConfirmBan = async (e) => {
+    e.preventDefault();
+    if (!banUser) return;
+    try {
+      const res = await api.post(`/admin/users/${banUser.id}/ban`, {
+        reason: banForm.reason.trim() || undefined,
+        banIp: banForm.banIp,
+        banDevice: banForm.banDevice,
+        deleteUser: banForm.deleteUser,
+      });
+      setBanUser(null);
+      setBanForm({ reason: '', banIp: true, banDevice: true, deleteUser: true });
+      setFeedback({ type: 'success', text: res.data.message });
+      fetchUsers();
+    } catch (err) {
+      setFeedback({ type: 'error', text: getErrorMessage(err) });
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -178,7 +201,7 @@ export default function AdminUsersPage() {
                 <th className="text-left px-4 py-3">Người dùng</th>
                 <th className="text-left px-4 py-3">Vai trò</th>
                 <th className="text-left px-4 py-3">Trạng thái</th>
-                <th className="text-left px-4 py-3">Đăng nhập gần nhất</th>
+                <th className="text-left px-4 py-3">IP / Thiết bị gần nhất</th>
                 <th className="text-right px-4 py-3">Thao tác</th>
               </tr>
             </thead>
@@ -235,7 +258,17 @@ export default function AdminUsersPage() {
                           {u.status === 'ACTIVE' ? 'Hoạt động' : 'Đã khóa'}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-500">{formatDateTime(u.lastLoginAt)}</td>
+                      <td className="px-4 py-3 text-xs text-slate-500">
+                        <p>{formatDateTime(u.lastLoginAt)}</p>
+                        {u.lastLoginIp && (
+                          <p className="font-mono text-[11px] text-slate-600 mt-0.5">IP: {u.lastLoginIp}</p>
+                        )}
+                        {u.lastDeviceId && (
+                          <p className="font-mono text-[10px] text-slate-400 truncate max-w-[160px]" title={u.lastDeviceId}>
+                            Máy: {u.lastDeviceId}
+                          </p>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1">
                           <button
@@ -257,6 +290,23 @@ export default function AdminUsersPage() {
                             title={u.status === 'ACTIVE' ? 'Khóa tài khoản' : 'Mở khóa'}
                           >
                             {u.status === 'ACTIVE' ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSelf || u.role === 'ADMIN'}
+                            onClick={() => {
+                              setBanUser(u);
+                              setBanForm({
+                                reason: '',
+                                banIp: Boolean(u.lastLoginIp),
+                                banDevice: Boolean(u.lastDeviceId),
+                                deleteUser: true,
+                              });
+                            }}
+                            className="p-1.5 rounded-lg text-rose-700 hover:bg-rose-50 disabled:opacity-30"
+                            title="Ban IP & Thiết bị (chặn đăng ký lại)"
+                          >
+                            <Ban className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
@@ -424,6 +474,80 @@ export default function AdminUsersPage() {
               className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700"
             >
               Lưu thay đổi
+            </button>
+          </div>
+        </form>
+      </Modal>
+      {/* Ban IP & Device Modal */}
+      <Modal
+        open={Boolean(banUser)}
+        onClose={() => setBanUser(null)}
+        title={`Ban IP & Thiết bị — ${banUser?.fullName || ''}`}
+      >
+        <form onSubmit={handleConfirmBan} className="space-y-4">
+          <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-800 space-y-1">
+            <p className="font-semibold">Tài khoản: {banUser?.email}</p>
+            <p className="font-mono">IP gần nhất: {banUser?.lastLoginIp || 'Chưa ghi nhận'}</p>
+            <p className="font-mono truncate">Mã máy: {banUser?.lastDeviceId || 'Chưa ghi nhận'}</p>
+          </div>
+
+          <div className="space-y-2 text-sm">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                disabled={!banUser?.lastLoginIp}
+                checked={banForm.banIp}
+                onChange={(e) => setBanForm((f) => ({ ...f, banIp: e.target.checked }))}
+                className="w-4 h-4 rounded"
+              />
+              <span>Chặn địa chỉ IP ({banUser?.lastLoginIp || 'không có'})</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                disabled={!banUser?.lastDeviceId}
+                checked={banForm.banDevice}
+                onChange={(e) => setBanForm((f) => ({ ...f, banDevice: e.target.checked }))}
+                className="w-4 h-4 rounded"
+              />
+              <span>Chặn mã thiết bị (ngăn đổi mạng vẫn đăng ký lại)</span>
+            </label>
+            <label className="flex items-center gap-2 text-red-700 font-medium cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={banForm.deleteUser}
+                onChange={(e) => setBanForm((f) => ({ ...f, deleteUser: e.target.checked }))}
+                className="w-4 h-4 rounded"
+              />
+              <span>Xóa luôn tài khoản này sau khi Ban (bỏ tích = chỉ Khóa)</span>
+            </label>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Lý do Ban</label>
+            <input
+              type="text"
+              placeholder="VD: Người lạ phá hoại / spam tài khoản..."
+              value={banForm.reason}
+              onChange={(e) => setBanForm((f) => ({ ...f, reason: e.target.value }))}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setBanUser(null)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-sm"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              disabled={!banForm.banIp && !banForm.banDevice}
+              className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-semibold"
+            >
+              Xác nhận Ban
             </button>
           </div>
         </form>

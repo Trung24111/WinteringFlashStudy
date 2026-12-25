@@ -11,6 +11,7 @@ import {
   LogOut,
   ShieldCheck,
   UserCircle,
+  Ban,
   Menu,
   X,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ import ThemeToggleButton from '../components/common/ThemeToggleButton';
 const ADMIN_NAV = [
   { to: '/admin/dashboard', label: 'Tổng quan', icon: LayoutDashboard },
   { to: '/admin/users', label: 'Người dùng', icon: Users },
+  { to: '/admin/bans', label: 'Chặn IP & Máy', icon: Ban },
   { to: '/admin/classes', label: 'Lớp học', icon: BookOpen },
   { to: '/admin/exams', label: 'Đề thi toàn hệ thống', icon: FileText },
   { to: '/admin/files', label: 'Lưu trữ PDF', icon: HardDrive },

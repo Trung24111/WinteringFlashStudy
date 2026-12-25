@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { prisma } from '../config/prisma.js';
 import { getSystemSettings } from '../services/settingsService.js';
+import { findClientBan } from '../services/banService.js';
 import { AppError } from './errorHandler.js';
 
 export function signAccessToken(user) {
@@ -65,8 +66,17 @@ export async function authenticate(req, _res, next) {
       throw new AppError(403, 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.');
     }
 
-    // Kiểm tra chế độ bảo trì: ADMIN và tài khoản Admin gốc (kể cả khi đang chuyển vai trò thử nghiệm) luôn được phép truy cập
+    // Kiểm tra BAN IP / Thiết bị (miễn trừ ADMIN và tài khoản Admin gốc)
     if (user.role !== 'ADMIN' && !isMasterAdminUser(user)) {
+      const ban = await findClientBan(req);
+      if (ban) {
+        throw new AppError(
+          403,
+          `Thiết bị hoặc địa chỉ IP của bạn đã bị Quản trị viên chặn khỏi hệ thống.${ban.reason ? ` Lý do: ${ban.reason}` : ''}`,
+          { banned: true, banType: ban.type }
+        );
+      }
+
       const settings = await getSystemSettings();
       if (settings.maintenanceMode) {
         throw new AppError(

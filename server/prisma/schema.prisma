@@ -63,6 +63,11 @@ enum AnnouncementLevel {
   WARNING
 }
 
+enum BanType {
+  IP
+  DEVICE
+}
+
 // ============================================================================
 // MODELS
 // ============================================================================
@@ -74,6 +79,8 @@ model User {
   passwordHash String
   role         Role       @default(STUDENT)
   status       UserStatus @default(ACTIVE)
+  lastLoginIp  String?
+  lastDeviceId String?
   createdAt    DateTime   @default(now())
   lastLoginAt  DateTime?
 
@@ -84,6 +91,7 @@ model User {
   submissions          Submission[]   @relation("StudentSubmissions")
   createdAnnouncements Announcement[] @relation("AdminAnnouncements")
   auditLogs            AuditLog[]     @relation("AuditActor")
+  createdBans          BannedClient[] @relation("AdminBans")
 
   @@index([role, status])
   @@index([createdAt])
@@ -303,5 +311,21 @@ model AuditLog {
 
   @@index([actorId, createdAt])
   @@index([action])
+  @@index([createdAt])
+}
+
+model BannedClient {
+  id          String   @id @default(cuid())
+  type        BanType
+  value       String
+  reason      String?
+  sourceEmail String?
+  bannedById  String
+  createdAt   DateTime @default(now())
+
+  bannedBy User @relation("AdminBans", fields: [bannedById], references: [id], onDelete: Cascade)
+
+  @@unique([type, value])
+  @@index([value])
   @@index([createdAt])
 }

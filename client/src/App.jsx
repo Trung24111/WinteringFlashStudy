@@ -17,6 +17,7 @@ const ProfilePage = lazy(() => import('./pages/shared/ProfilePage'));
 // Admin pages
 const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage'));
 const AdminUsersPage = lazy(() => import('./pages/admin/AdminUsersPage'));
+const AdminBansPage = lazy(() => import('./pages/admin/AdminBansPage'));
 const AdminClassesPage = lazy(() => import('./pages/admin/AdminClassesPage'));
 const AdminExamsPage = lazy(() => import('./pages/admin/AdminExamsPage'));
 const AdminFilesPage = lazy(() => import('./pages/admin/AdminFilesPage'));
@@ -77,6 +78,7 @@ export default function App() {
                 <Route index element={<Navigate to="dashboard" replace />} />
                 <Route path="dashboard" element={<AdminDashboardPage />} />
                 <Route path="users" element={<AdminUsersPage />} />
+                <Route path="bans" element={<AdminBansPage />} />
                 <Route path="classes" element={<AdminClassesPage />} />
                 <Route path="exams" element={<AdminExamsPage />} />
                 <Route path="files" element={<AdminFilesPage />} />

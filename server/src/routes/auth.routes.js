@@ -10,6 +10,7 @@ import {
 } from '../middlewares/auth.js';
 import { AppError, asyncHandler } from '../middlewares/errorHandler.js';
 import { getSystemSettings } from '../services/settingsService.js';
+import { extractClientInfo, findClientBan } from '../services/banService.js';
 import {
   normalizeFullName,
   validateGmail,
@@ -57,6 +58,15 @@ const loginSchema = z.object({
 router.post(
   '/auth/register',
   asyncHandler(async (req, res) => {
+    const ban = await findClientBan(req);
+    if (ban) {
+      throw new AppError(
+        403,
+        `Thiết bị hoặc địa chỉ IP của bạn đã bị Quản trị viên chặn đăng ký tài khoản mới.${ban.reason ? ` Lý do: ${ban.reason}` : ''}`,
+        { banned: true, banType: ban.type }
+      );
+    }
+
     const settings = await getSystemSettings();
     if (settings.maintenanceMode) {
       throw new AppError(503, 'Hệ thống đang bảo trì, tạm thời không thể đăng ký tài khoản.', {
@@ -68,6 +78,7 @@ router.post(
     }
 
     const data = registerSchema.parse(req.body);
+    const { ip, deviceId, fingerprint } = extractClientInfo(req);
 
     const existing = await prisma.user.findUnique({ where: { email: data.email } });
     if (existing) {
@@ -83,6 +94,8 @@ router.post(
         passwordHash,
         role: 'STUDENT',
         status: 'ACTIVE',
+        lastLoginIp: ip,
+        lastDeviceId: deviceId || fingerprint || null,
         lastLoginAt: new Date(),
       },
     });
@@ -118,6 +131,15 @@ router.post(
     }
 
     if (user.role !== 'ADMIN' && !isMasterAdminUser(user)) {
+      const ban = await findClientBan(req);
+      if (ban) {
+        throw new AppError(
+          403,
+          `Thiết bị hoặc địa chỉ IP của bạn đã bị Quản trị viên chặn khỏi hệ thống.${ban.reason ? ` Lý do: ${ban.reason}` : ''}`,
+          { banned: true, banType: ban.type }
+        );
+      }
+
       const settings = await getSystemSettings();
       if (settings.maintenanceMode) {
         throw new AppError(503, 'Hệ thống đang bảo trì. Chỉ quản trị viên mới có thể đăng nhập lúc này.', {
@@ -126,9 +148,14 @@ router.post(
       }
     }
 
+    const { ip, deviceId, fingerprint } = extractClientInfo(req);
     const updatedUser = await prisma.user.update({
       where: { id: user.id },
-      data: { lastLoginAt: new Date() },
+      data: {
+        lastLoginAt: new Date(),
+        ...(ip ? { lastLoginIp: ip } : {}),
+        ...(deviceId || fingerprint ? { lastDeviceId: deviceId || fingerprint } : {}),
+      },
     });
 
     const token = signAccessToken(updatedUser);

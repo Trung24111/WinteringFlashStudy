@@ -7,6 +7,7 @@ import { AppError, asyncHandler } from '../middlewares/errorHandler.js';
 import { recordAuditLog } from '../services/auditService.js';
 import { getSystemSettings, updateSystemSettings } from '../services/settingsService.js';
 import { deleteStoredFile, listStoredFiles } from '../services/storageService.js';
+import { extractClientInfo, invalidateBanCache } from '../services/banService.js';
 import { generateTempPassword } from '../utils/codes.js';
 
 const router = express.Router();
@@ -151,6 +152,8 @@ router.get(
           email: true,
           role: true,
           status: true,
+          lastLoginIp: true,
+          lastDeviceId: true,
           createdAt: true,
           lastLoginAt: true,
           _count: {
@@ -821,6 +824,217 @@ router.get(
       logs,
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
     });
+  })
+);
+
+// ============================================================================
+// 7. BAN IP & THIẾT BỊ (CHẶN NGƯỜI LẠ TẠO TÀI KHOẢN MỚI)
+// ============================================================================
+
+const createBanSchema = z.object({
+  type: z.enum(['IP', 'DEVICE']),
+  value: z.string().trim().min(3, 'Giá trị IP hoặc Mã thiết bị tối thiểu 3 ký tự.').max(128),
+  reason: z.string().trim().max(300).optional().nullable(),
+});
+
+const banUserSchema = z.object({
+  reason: z.string().trim().max(300).optional().nullable(),
+  banIp: z.boolean().default(true),
+  banDevice: z.boolean().default(true),
+  deleteUser: z.boolean().default(false),
+});
+
+// GET /api/admin/bans
+router.get(
+  '/bans',
+  asyncHandler(async (_req, res) => {
+    const bans = await prisma.bannedClient.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        bannedBy: { select: { id: true, fullName: true, email: true } },
+      },
+    });
+    res.json({ bans });
+  })
+);
+
+// POST /api/admin/bans (Ban thủ công 1 IP hoặc 1 Mã thiết bị)
+router.post(
+  '/bans',
+  asyncHandler(async (req, res) => {
+    const data = createBanSchema.parse(req.body);
+    const adminClient = extractClientInfo(req);
+
+    if (data.type === 'IP' && adminClient.ip && data.value === adminClient.ip) {
+      throw new AppError(400, 'Không thể tự chặn địa chỉ IP hiện tại của chính Admin.');
+    }
+    if (data.type === 'DEVICE' && adminClient.deviceId && data.value === adminClient.deviceId) {
+      throw new AppError(400, 'Không thể tự chặn thiết bị hiện tại của chính Admin.');
+    }
+
+    const created = await prisma.bannedClient.upsert({
+      where: { type_value: { type: data.type, value: data.value } },
+      update: {
+        reason: data.reason || null,
+        bannedById: req.user.id,
+      },
+      create: {
+        type: data.type,
+        value: data.value,
+        reason: data.reason || null,
+        bannedById: req.user.id,
+      },
+      include: {
+        bannedBy: { select: { id: true, fullName: true, email: true } },
+      },
+    });
+
+    invalidateBanCache();
+
+    await recordAuditLog({
+      actorId: req.user.id,
+      action: 'CLIENT_BANNED',
+      targetType: 'BannedClient',
+      targetId: created.id,
+      metadata: { type: created.type, value: created.value, reason: created.reason },
+    });
+
+    res.status(201).json({
+      message: `Đã chặn ${created.type === 'IP' ? 'địa chỉ IP' : 'thiết bị'} ${created.value}.`,
+      ban: created,
+    });
+  })
+);
+
+// POST /api/admin/users/:id/ban (Ban nhanh IP & Thiết bị của 1 tài khoản, tùy chọn khóa/xóa luôn tài khoản)
+router.post(
+  '/users/:id/ban',
+  asyncHandler(async (req, res) => {
+    const targetId = req.params.id;
+    const opts = banUserSchema.parse(req.body || {});
+
+    if (targetId === req.user.id) {
+      throw new AppError(400, 'Bạn không thể tự Ban chính mình.');
+    }
+
+    const target = await prisma.user.findUnique({ where: { id: targetId } });
+    if (!target) {
+      throw new AppError(404, 'Không tìm thấy người dùng.');
+    }
+    if (target.role === 'ADMIN') {
+      throw new AppError(400, 'Không thể Ban tài khoản Quản trị viên.');
+    }
+
+    const adminClient = extractClientInfo(req);
+    const bannedItems = [];
+    const skippedNotes = [];
+
+    if (opts.banIp && target.lastLoginIp) {
+      if (adminClient.ip && target.lastLoginIp === adminClient.ip) {
+        skippedNotes.push('Bỏ qua IP vì trùng IP hiện tại của Admin');
+      } else {
+        await prisma.bannedClient.upsert({
+          where: { type_value: { type: 'IP', value: target.lastLoginIp } },
+          update: {
+            reason: opts.reason || `Ban từ tài khoản ${target.email}`,
+            sourceEmail: target.email,
+            bannedById: req.user.id,
+          },
+          create: {
+            type: 'IP',
+            value: target.lastLoginIp,
+            reason: opts.reason || `Ban từ tài khoản ${target.email}`,
+            sourceEmail: target.email,
+            bannedById: req.user.id,
+          },
+        });
+        bannedItems.push(`IP: ${target.lastLoginIp}`);
+      }
+    }
+
+    if (opts.banDevice && target.lastDeviceId) {
+      if (adminClient.deviceId && target.lastDeviceId === adminClient.deviceId) {
+        skippedNotes.push('Bỏ qua thiết bị vì trùng máy hiện tại của Admin');
+      } else {
+        await prisma.bannedClient.upsert({
+          where: { type_value: { type: 'DEVICE', value: target.lastDeviceId } },
+          update: {
+            reason: opts.reason || `Ban từ tài khoản ${target.email}`,
+            sourceEmail: target.email,
+            bannedById: req.user.id,
+          },
+          create: {
+            type: 'DEVICE',
+            value: target.lastDeviceId,
+            reason: opts.reason || `Ban từ tài khoản ${target.email}`,
+            sourceEmail: target.email,
+            bannedById: req.user.id,
+          },
+        });
+        bannedItems.push(`Máy: ${target.lastDeviceId.slice(0, 12)}...`);
+      }
+    }
+
+    if (bannedItems.length === 0) {
+      throw new AppError(
+        400,
+        skippedNotes.length > 0
+          ? skippedNotes.join('. ')
+          : 'Tài khoản này chưa có dữ liệu IP hoặc mã thiết bị để chặn (chưa đăng nhập từ bản cập nhật mới).'
+      );
+    }
+
+    if (opts.deleteUser) {
+      await prisma.user.delete({ where: { id: target.id } });
+    } else {
+      await prisma.user.update({ where: { id: target.id }, data: { status: 'LOCKED' } });
+    }
+
+    invalidateBanCache();
+
+    await recordAuditLog({
+      actorId: req.user.id,
+      action: 'USER_IP_DEVICE_BANNED',
+      targetType: 'User',
+      targetId: target.id,
+      metadata: {
+        email: target.email,
+        bannedItems,
+        deletedUser: opts.deleteUser,
+        reason: opts.reason || null,
+      },
+    });
+
+    res.json({
+      message: `Đã Ban thành công (${bannedItems.join(', ')}) và ${
+        opts.deleteUser ? 'đã xóa tài khoản' : 'đã khóa tài khoản'
+      }.${skippedNotes.length ? ` (${skippedNotes.join('; ')})` : ''}`,
+      bannedItems,
+    });
+  })
+);
+
+// DELETE /api/admin/bans/:id (Gỡ chặn IP / Thiết bị)
+router.delete(
+  '/bans/:id',
+  asyncHandler(async (req, res) => {
+    const existing = await prisma.bannedClient.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      throw new AppError(404, 'Không tìm thấy bản ghi chặn.');
+    }
+
+    await prisma.bannedClient.delete({ where: { id: existing.id } });
+    invalidateBanCache();
+
+    await recordAuditLog({
+      actorId: req.user.id,
+      action: 'CLIENT_UNBANNED',
+      targetType: 'BannedClient',
+      targetId: existing.id,
+      metadata: { type: existing.type, value: existing.value },
+    });
+
+    res.json({ message: `Đã gỡ chặn ${existing.type}: ${existing.value}.` });
   })
 );
 
